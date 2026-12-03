@@ -130,7 +130,7 @@ export const I18N = {
     // Processor Registry View
     dirSealTitle: 'ERC-1967 Proxy Implementation Seals & Custom Consensus RPC',
     dirCpuTitle: 'OKX X Layer Deployed Processor Index',
-    dirLookupPlaceholder: 'Index 0..477',
+    dirLookupPlaceholder: 'Index 0..479',
     dirLookupBtn: 'Jump',
     dirFilterNonEmpty: 'Non-Empty Only',
     dirInspect: 'Probe #1',

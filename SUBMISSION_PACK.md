@@ -13,7 +13,7 @@
 
 ### Project Overview (What It Does)
 SiliconScope is a zero-server, pure-client hardware engineering workbench built natively for the TapeOut Protocol on OKX X Layer (Chain ID 196). It turns any browser into a cleanroom digital logic analyzer, TAP-02 circuit compiler, and trustless onchain verifier:
-1. **Live X Layer Silicon Scope:** Connects directly to two independent X Layer RPC operators (OKX Primary RPC + dRPC) at a single pinned block (strictly enforcing TAP-10 §4.1 byte-for-byte consensus) to inspect any of the 478+ live TapeOut processors, decode TAP-02 netlists (`NAND`, `LATCH`, and recursive `REF` subcircuits), drill into referenced subcircuits, and inspect ERC-6551 DeWEB container liveness.
+1. **Live X Layer Silicon Scope:** Connects directly to two independent X Layer RPC operators (OKX Primary RPC + dRPC) at a single pinned block (strictly enforcing TAP-10 §4.1 byte-for-byte consensus) to inspect any of the 480+ live TapeOut processors, decode TAP-02 netlists (`NAND`, `LATCH`, and recursive `REF` subcircuits), drill into referenced subcircuits, and inspect ERC-6551 DeWEB container liveness.
 2. **Interactive Logic Analyzer & Timing Oscilloscope:** Features hardware DIP switches, real-time copper-trace SVG gate schematics, and multi-beat digital waveform visualization for combinational and sequential (`LATCH`) circuits.
 3. **TAP-02 §7 Onchain Equivalence Prover:** Compares local TAP-02 evaluation bit-for-bit against X Layer's live `eval()` / `step()` contract functions and exports a verifiable JSON Audit Certificate with pinned block, dual-RPC quorum proof, and REF dependency tree.
 4. **SiliconHDL → TAP-02 Compiler Studio & Live `TAPEOUT_FEE` Preflight:** Synthesizes human-readable HDL (`~ & | ^ NAND NOR XNOR MUX`, sequential `latch`/`next`) into minimal, valid TAP-02 netlist bytes with a 6-point §3 compliance checklist, dynamically reads `TAPEOUT_FEE()` (`0.0013 OKB` on X Layer), runs wallet-free `eth_call` preflight checks, and supports direct OKX Wallet / MetaMask `tapeout()` broadcast.
@@ -47,19 +47,22 @@ SiliconScope is a zero-server, pure-client hardware engineering workbench built 
 
 ---
 
-## 2. 3-Minute Demo Video Script (For ElevenLabs Voiceover)
+## 2. 3-Minute Demo Video Script (6-Chapter Final Production Script)
 
-### [0:00 – 0:25] Hook & Problem (Show Live Scope Top Bar + X Layer Readouts)
-> "TapeOut turns OKX X Layer into a living onchain silicon wafer, with over 478 live processors already taped out on Chain ID 196. Every circuit is a compact binary netlist of NAND gates, latches, and recursive REF subcircuits under TAP-02. Until today, builders had no dedicated hardware analyzer to inspect live circuits, compile high-level logic into valid TAP-02 bytecode, or prove offchain simulation matches X Layer execution bit for bit. Meet SiliconScope."
+### [0:00 – 0:27] 01 · Live X Layer Silicon Wafer
+> "TapeOut turns OKX X Layer into a living onchain silicon wafer, with over 480 live processors deployed on Chain ID 196. Every circuit is a compact binary netlist of NAND gates, latches, and recursive subcircuits under TAP-02. Meet SiliconScope: a zero-server hardware analyzer, compiler, and bit-exact verifier running 100 percent client-side."
 
-### [0:25 - 1:15] Live Wafer & Logic Bench, Dual-RPC Quorum & REF Drilling (Click OnlyTestXLayer #1 -> DIP Switches -> My4004 #1 -> Drill REF)
-> "SiliconScope runs 100 percent client-side with zero backend servers. Notice the dual-tier instrument command deck: every chain read is pinned to one block across two independent operators, OKX Primary RPC and dRPC, enforcing TAP-10 strict consensus. On the left wafer cassette, we select OnlyTestXLayer circuit number one directly from X Layer mainnet. Click input pins right on the schematic, flip tactile DIP switches, or select a Truth Table row to watch copper signal traces and timing waveforms update live. Switching to My4004 circuit number one, a sequential oscillator with two latches and an opcode-02 REF subcircuit, we clock eight beats and drill directly into inner subcircuit 102 with one click."
+### [0:27 – 1:04] 02 · Dual-RPC Quorum & Gate Logic Bench
+> "Every chain read is pinned to a single block across two independent operators, OKX Primary RPC and dRPC, enforcing TAP-10 strict consensus. Selecting OnlyTestXLayer circuit one from the wafer cassette, we toggle input pins right on the schematic, flip tactile DIP switches, and step through the truth table as copper signal traces and timing waveforms update in real time. Switching to My4004 circuit one, a sequential oscillator with two latches and a nested REF module, we clock eight beats and drill directly into inner subcircuit 102 with a single click."
 
-### [1:15 - 1:55] TAP-02 §7 Onchain Equivalence Prover (Click "Verify on Mainnet" -> Show 100% Match -> Export JSON Proof)
-> "How do we prove our local TAP-02 engine matches X Layer's smart contract byte for byte? Click 'Verify on Mainnet' or press '8s Auto-Test' on the top command bar. SiliconScope sends truth-table and multi-beat state vectors to X Layer's live eval and step contract functions under dual-RPC quorum and compares every output and state bit. Four out of four vectors match 100 percent, and we export a verifiable TAP-02 section-7 JSON audit certificate with pinned block number and consensus proof."
+### [1:04 – 1:31] 03 · TAP-02 §7 Mainnet Equivalence Prover
+> "How do we prove our local engine matches X Layer's smart contract bit for bit? Opening Mainnet Equivalence and running Verify on Mainnet, SiliconScope sends truth-table and multi-beat state vectors to X Layer's live eval and step contract functions under dual-RPC quorum. Every output and latch bit matches 100 percent at the pinned block, and one click exports a verifiable TAP-02 section-7 JSON audit certificate."
 
-### [1:55 - 2:35] SiliconHDL Studio & OKX Wallet Deployment (Press [3] SiliconHDL Studio -> Pick 4-Bit Counter -> Test in Logic Bench)
-> "Next, let's build new silicon. In SiliconHDL Studio, developers write concise Boolean or sequential latch logic, like this four-bit synchronous counter. SiliconScope synthesizes pure NAND and LATCH TAP-02 bytecode in real time, prunes dead gates, reads live OKB TapeOut fees, runs gas-free preflight checks, loads straight into the Logic Bench, and connects directly to OKX Wallet via EIP-6963 to deploy on X Layer."
+### [1:31 – 2:02] 04 · SiliconHDL Studio & Mainnet Preflight
+> "Next, let's build new silicon in SiliconHDL Studio. Developers write concise Boolean or sequential latch equations, like this four-bit synchronous counter. SiliconScope synthesizes pure NAND and LATCH bytecode in real time, prunes dead gates, reads the live OKB TapeOut fee from X Layer, and runs a wallet-free preflight simulation on mainnet. With one click, we test our compiled counter on the Logic Bench and connect OKX Wallet to deploy."
 
-### [2:35 - 3:00] 478 CPU Registry, Protocol Spec & Closing (Press [5] CPU Registry & [6] TAP-02 & SDK)
-> "Finally, CPU Registry audits ERC-1967 proxy seals for ProcessorFactory, SiteRegistry, and DomainBinding across all 478 deployed processors, while TAP-02 & SDK provides ready-to-copy TypeScript and Solidity interfaces. SiliconScope is open-source, MIT licensed, and ready for X Layer DeWEB. Thanks for watching."
+### [2:02 – 2:23] 05 · ERC-6551 DeWEB SHA-256 Integrity Audit
+> "In DeWEB Audit, SiliconScope inspects ERC-6551 chip containers registered on X Layer SiteRegistry. Selecting OnlyTestXLayer's manifest streams raw container chunks under dual-RPC consensus and verifies integrity byte for byte using native browser SHA-256 hashing."
+
+### [2:23 – 2:48] 06 · 480+ CPU Registry & TAP-02 SDK
+> "Finally, CPU Registry audits ERC-1967 proxy implementation seals across over 480 deployed processors, while TAP-02 and SDK provides ready-to-integrate TypeScript and Solidity interfaces. SiliconScope is open-source, MIT licensed, and live today for OKX X Layer. Thanks for watching."

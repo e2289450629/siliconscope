@@ -75,18 +75,6 @@ interface ActiveCircuitModel {
   onchainBundle: OnchainCircuitBundle | null;
 }
 
-function getInitialLang(): Lang {
-  if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('lang') === 'zh') return 'zh';
-    if (params.get('lang') === 'en') return 'en';
-    if (typeof navigator !== 'undefined' && navigator.language?.toLowerCase().startsWith('zh')) {
-      return 'zh';
-    }
-  }
-  return 'en';
-}
-
 function getInitialView(): ActiveView {
   if (typeof window !== 'undefined') {
     const params = new URLSearchParams(window.location.search);
@@ -98,7 +86,7 @@ function getInitialView(): ActiveView {
 }
 
 export function App() {
-  const [lang, setLang] = useState<Lang>(getInitialLang);
+  const [lang] = useState<Lang>('en');
   const [theme, setTheme] = useState<ThemeMode>('light');
   const [view, setView] = useState<ActiveView>(getInitialView);
   const t = I18N[lang];
@@ -614,23 +602,6 @@ export function App() {
               )}
             </button>
 
-            <div className="lang-segmented" role="group" aria-label="Language switch">
-              <button
-                type="button"
-                className={`lang-opt ${lang === 'zh' ? 'active' : ''}`}
-                onClick={() => setLang('zh')}
-              >
-                中文
-              </button>
-              <button
-                type="button"
-                className={`lang-opt ${lang === 'en' ? 'active' : ''}`}
-                onClick={() => setLang('en')}
-              >
-                EN
-              </button>
-            </div>
-
             <button
               type="button"
               className="chrome-btn"
@@ -667,7 +638,7 @@ export function App() {
           <div className="modbar-right">
             <div className="telemetry-strip">
               <span className="telemetry-item">
-                {t.telemetryCpus} <strong className="tabular">{seal ? seal.cpuCount : 478}</strong>
+                {t.telemetryCpus} <strong className="tabular">{seal ? seal.cpuCount : 480}</strong>
               </span>
               <span className="telemetry-sep" aria-hidden="true" />
               <span className="telemetry-item">
