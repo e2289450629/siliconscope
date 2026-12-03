@@ -12,9 +12,12 @@ import {
 import { compileSiliconHDL, SILICON_PRESETS } from '../compiler';
 import {
   CURATED_XLAYER_CIRCUITS,
+  fetchAndVerifyDewebFile,
   fetchNetworkSealReport,
   fetchOnchainCircuitBundle,
+  fetchTapeoutFee,
   parseTapeTarget,
+  simulateTapeoutPreflight,
 } from '../xlayerRpc';
 import { runOnchainEquivalenceAudit } from '../equivalence';
 
@@ -175,5 +178,28 @@ describe('Live OKX X Layer Mainnet Integration (Chain ID 196)', () => {
     const b3 = await fetchOnchainCircuitBundle({ cpuIndex: c3.cpuIndex, circuitId: c3.circuitId });
     const audit3 = await runOnchainEquivalenceAudit(b3, 4);
     expect(audit3.allMatched).toBe(true);
-  }, 45_000);
+
+    // 4) Dynamic TAPEOUT_FEE() + Preflight check on CPU #0
+    const fee = await fetchTapeoutFee(c0.cpuAddress, b0.consensus);
+    expect(fee.feeWei).toBeGreaterThan(0n);
+    const fullAdder = compileSiliconHDL(SILICON_PRESETS[0].source, 'FullAdder');
+    const preflight = await simulateTapeoutPreflight(
+      c0.cpuAddress,
+      fullAdder.netlist,
+      fullAdder.nIn,
+      fullAdder.nOut
+    );
+    expect(preflight.feeWei).toBe(fee.feeWei);
+
+    // 5) Live TAP-10 DeWEB SiteRegistry SHA-256 verification on OnlyTestXLayer #1 container
+    expect(b0.containerAddress).toBeTruthy();
+    expect(b0.dewebPaths.length).toBeGreaterThan(0);
+    const verifiedFile = await fetchAndVerifyDewebFile(
+      b0.containerAddress!,
+      b0.dewebPaths[0],
+      b0.consensus
+    );
+    expect(verifiedFile.sha256Match).toBe(true);
+    expect(verifiedFile.size).toBeGreaterThan(0);
+  }, 60_000);
 });

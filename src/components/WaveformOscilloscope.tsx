@@ -215,9 +215,10 @@ export const WaveformOscilloscope: React.FC<WaveformOscilloscopeProps> = ({
       {/* Digital Logic Waveform SVG */}
       <div className="scope-well scope-grid-bg">
         <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`} role="img" aria-label="Digital timing waveform">
-          {/* Beat grid lines & numbers */}
+          {/* Beat grid lines & real beat numbers */}
           {Array.from({ length: slots }).map((_, i) => {
             const x = labelW + i * stepW;
+            const beatNum = history[i]?.beat ?? (history.length > 0 ? history[history.length - 1].beat + (i - history.length + 1) : i);
             return (
               <g key={i}>
                 <line
@@ -236,7 +237,7 @@ export const WaveformOscilloscope: React.FC<WaveformOscilloscopeProps> = ({
                   fontSize="10"
                   fontFamily="IBM Plex Mono, monospace"
                 >
-                  T{i}
+                  T{beatNum}
                 </text>
               </g>
             );

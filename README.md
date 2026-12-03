@@ -39,8 +39,13 @@ Until now, builders taping out circuits on X Layer had no dedicated workbench to
 - Built-in presets: **1-Bit Full Adder**, **4-Bit Synchronous Counter**, **2-Bit Programmable ALU**, **4-Bit LFSR PRNG**, and **2-of-3 Multisig Majority Gate**.
 - Static 6-point TAP-02 §3 compliance checklist, one-click load into Live Oscilloscope, `tapeout()` calldata export, and direct **OKX Wallet / MetaMask** X Layer broadcast.
 
-### 5. X Layer Directory & ERC-1967 Seal Audit
-- Live probe of all deployed CPUs on X Layer `ProcessorFactory` (`0x1f09daefa827f02cbb40967cc91b259763760761`) plus real-time ERC-1967 implementation verification for `ProcessorFactory`, `SiteRegistry`, and `DomainBinding`.
+### 5. Live TAP-10 DeWEB Container & WebCrypto SHA-256 Verifier
+- Reads live `SiteRegistry` manifests for any circuit's ERC-6551 container (such as `.well-known/taperelay.json` on `OnlyTestXLayer #1`), fetches all file bytes under dual-RPC quorum, and verifies integrity byte-for-byte with native browser `crypto.subtle.digest('SHA-256')` against the onchain `fileInfo` hash.
+
+### 6. X Layer Directory, Dynamic `TAPEOUT_FEE()` & ERC-1967 Seal Audit
+- Live probe of all deployed CPUs on X Layer `ProcessorFactory` (`0x1f09daefa827f02cbb40967cc91b259763760761`) with direct index lookup and taped-out filtering.
+- Dynamically queries each CPU contract's `TAPEOUT_FEE()` (`0xadfb2b69`, currently `0.0013 OKB` on X Layer) with wallet-free `eth_call` preflight simulation before broadcasting `tapeout()`.
+- Automated test suite passes all official `TapeOutProtocol/TAPs` TAP-02 reference vectors (256-case `popcount8_3151`, sequential latches, REF subcircuits, 8 ill-formed rejections, and 5 §5 packing edge cases) plus live X Layer Mainnet integration tests.
 
 ---
 

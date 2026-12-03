@@ -248,11 +248,15 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         )}
       </div>
 
-      <div className="scope-well scope-grid-bg" style={{ maxHeight: '410px' }}>
+      <div className="scope-well scope-grid-bg" style={{ maxHeight: '420px' }}>
         <svg
-          width="100%"
+          width={graph.height > 380 ? graph.width : '100%'}
+          height={graph.height > 380 ? graph.height : undefined}
           viewBox={`0 0 ${graph.width} ${graph.height}`}
-          style={{ display: 'block', minWidth: graph.width > 820 ? `${graph.width}px` : undefined, maxHeight: '390px' }}
+          style={{
+            display: 'block',
+            minWidth: graph.width > 760 ? `${graph.width}px` : undefined,
+          }}
           role="img"
           aria-label="TAP-02 gate-level schematic diagram"
         >

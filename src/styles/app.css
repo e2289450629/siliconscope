@@ -110,7 +110,8 @@
 .telemetry-strip {
   display: flex;
   align-items: center;
-  gap: var(--sp-3);
+  flex-wrap: wrap;
+  gap: var(--sp-2);
   font-family: var(--font-mono);
   font-size: 12px;
 }
@@ -383,6 +384,61 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  min-width: 0;
+}
+
+.field-group,
+.panel-body,
+.split-main > *,
+.split-compiler > *,
+.target-bar > * {
+  min-width: 0;
+}
+
+.metric-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.metric-tile {
+  padding: 10px;
+  background: var(--well);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  min-width: 0;
+}
+
+.audit-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.audit-tile {
+  padding: 7px 10px;
+  background: var(--well);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  min-width: 0;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
 }
 
 .panel-head {
@@ -644,7 +700,7 @@
 
 @media (max-width: 1080px) {
   .readout-rail {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .readout-cell {
     border-bottom: 1px solid var(--hairline);
@@ -652,10 +708,54 @@
   .split-main,
   .split-compiler,
   .target-bar {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .topbar {
     flex-wrap: wrap;
     padding: 10px var(--sp-4);
+  }
+}
+
+@media (max-width: 680px) {
+  .workbench {
+    padding: var(--sp-3);
+    gap: var(--sp-4);
+  }
+  .topbar {
+    padding: 10px var(--sp-3);
+    gap: var(--sp-2);
+  }
+  .nav-tabs {
+    width: 100%;
+    overflow-x: auto;
+  }
+  .nav-tab {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .panel-head {
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+  .panel-body {
+    padding: 12px;
+  }
+  .target-bar {
+    padding: 12px;
+  }
+  .metric-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .audit-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .preset-btn {
+    max-width: 100%;
+    height: auto;
+    padding: 6px 10px;
+    white-space: normal;
+    text-align: left;
   }
 }

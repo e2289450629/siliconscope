@@ -103,17 +103,27 @@ export function circuitKey(cpu: string, id: bigint | number | string): CircuitKe
   return `${cpu.toLowerCase()}:${BigInt(id).toString()}`;
 }
 
+const MAX_HEX_BYTES = 8 * 1024 * 1024; // 8 MB DoS guard against malicious RPC payloads
+
 export function hexToBytes(hex: string): Uint8Array {
+  if (typeof hex !== 'string') {
+    throw new Error('Expected hex string');
+  }
   const clean = hex.startsWith('0x') || hex.startsWith('0X') ? hex.slice(2) : hex;
   if (clean.length === 0) return new Uint8Array(0);
   if (clean.length % 2 !== 0) {
     throw new Error(`Odd-length hex string (${clean.length} chars)`);
   }
-  const out = new Uint8Array(clean.length / 2);
-  for (let i = 0; i < out.length; i++) {
-    const byte = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16);
-    if (Number.isNaN(byte)) throw new Error(`Invalid hex at byte ${i}`);
-    out[i] = byte;
+  if (!/^[0-9a-fA-F]+$/.test(clean)) {
+    throw new Error('Hex string contains non-hexadecimal characters');
+  }
+  const byteLen = clean.length / 2;
+  if (byteLen > MAX_HEX_BYTES) {
+    throw new Error(`Hex payload (${byteLen} bytes) exceeds safety cap (${MAX_HEX_BYTES})`);
+  }
+  const out = new Uint8Array(byteLen);
+  for (let i = 0; i < byteLen; i++) {
+    out[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16);
   }
   return out;
 }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Code2,
@@ -32,6 +32,7 @@ import {
 import { SchematicCanvas } from './components/SchematicCanvas';
 import { BeatSample, WaveformOscilloscope } from './components/WaveformOscilloscope';
 import { EquivalencePanel } from './components/EquivalencePanel';
+import { DewebInspector } from './components/DewebInspector';
 import { CompilerStudio } from './components/CompilerStudio';
 import { XLayerDirectory } from './components/XLayerDirectory';
 
@@ -69,6 +70,7 @@ export function App() {
   const [inputs, setInputs] = useState<number[]>([]);
   const [latchState, setLatchState] = useState<number[]>([]);
   const [history, setHistory] = useState<BeatSample[]>([]);
+  const loadSeqRef = useRef(0);
 
   const decoded = useMemo(() => {
     if (!active) return null;
@@ -115,10 +117,12 @@ export function App() {
 
   const loadFromXLayer = useCallback(
     async (target: { cpuIndex?: number; cpuAddress?: string; circuitId: number | bigint }) => {
+      const reqId = ++loadSeqRef.current;
       setLoadingCircuit(true);
       setLoadError(null);
       try {
         const bundle = await fetchOnchainCircuitBundle(target);
+        if (reqId !== loadSeqRef.current) return;
         setQueryInput(bundle.canonicalTapeName);
         initializeSimulation({
           sourceKind: 'xlayer-onchain',
@@ -135,9 +139,12 @@ export function App() {
           onchainBundle: bundle,
         });
       } catch (err) {
+        if (reqId !== loadSeqRef.current) return;
         setLoadError(err instanceof Error ? err.message : String(err));
       } finally {
-        setLoadingCircuit(false);
+        if (reqId === loadSeqRef.current) {
+          setLoadingCircuit(false);
+        }
       }
     },
     [initializeSimulation]
@@ -379,7 +386,7 @@ export function App() {
                     placeholder="1.2.0.tape  |  #1@2.1  |  0xb57a...de8d#1"
                   />
                   <button type="submit" className="btn btn-primary" disabled={loadingCircuit}>
-                    {loadingCircuit ? <Loader2 size={15} /> : <Search size={15} />}
+                    {loadingCircuit ? <Loader2 size={15} className="spin" /> : <Search size={15} />}
                     {loadingCircuit ? 'Reading Chain...' : 'Load Circuit'}
                   </button>
                 </div>
@@ -620,6 +627,9 @@ export function App() {
                     </div>
                   </div>
                 </section>
+
+                {/* DeWEB Container & SHA-256 Verifier (TAP-10) */}
+                <DewebInspector bundle={active.onchainBundle} />
 
                 {/* Bottom Panel: Onchain Equivalence Verifier (TAP-02 §7) */}
                 <section className="panel">

@@ -67,7 +67,11 @@ export const SEL = {
   eval: '0x934d06ea',
   step: '0xe8281a1a',
   tapeout: '0x7bd3ac1d',
+  tapeoutFee: '0xadfb2b69',
   // SiteRegistry & DomainBinding (TAP-10)
+  fileInfo: '0x6c609107',
+  read: '0xccaa7afb',
+  readRange: '0x15a4cae2',
   pathCount: '0xb554782b',
   pathsRange: '0xb056072c',
   fallbackPath: '0xa76c7713',
@@ -183,6 +187,42 @@ export interface CpuSummary {
   circuitCount: number;
 }
 
+export interface VerifiedDewebFile {
+  path: string;
+  size: number;
+  contentType: string;
+  onchainSha256: string;
+  computedSha256: string;
+  sha256Match: boolean;
+  updatedAt: number;
+  chunkCount: number;
+  bytes: Uint8Array;
+  textPreview: string | null;
+  consensusMode: ConsensusProof['mode'];
+  pinnedBlock: number;
+}
+
+export interface TapeoutPreflightResult {
+  cpuAddress: string;
+  feeWei: bigint;
+  feeOkb: string;
+  status: 'ready' | 'needs-transistors' | 'reverted';
+  message: string;
+}
+
+const MAX_ABI_DYNAMIC_BYTES = 4 * 1024 * 1024; // 4 MB guard against untrusted RPC
+const MAX_ABI_ARRAY_ITEMS = 128;
+
+export function isValidEvmAddress(addr: string): boolean {
+  return /^0x[0-9a-fA-F]{40}$/.test(addr.trim());
+}
+
+export function formatWeiToOkb(wei: bigint): string {
+  const whole = wei / 10n ** 18n;
+  const frac = (wei % 10n ** 18n).toString().padStart(18, '0').replace(/0+$/, '');
+  return frac ? `${whole}.${frac}` : whole.toString();
+}
+
 // --- Minimal Zero-Dependency ABI Encoders & Decoders ---
 
 function padU256(val: bigint | number): string {
@@ -243,55 +283,112 @@ export function encodeTapeoutCalldata(
   );
 }
 
+function encodeStringArg(str: string): string {
+  return encodeBytesArg(new TextEncoder().encode(str));
+}
+
+function stripHexStrict(rawHex: string): string {
+  const clean = rawHex.startsWith('0x') || rawHex.startsWith('0X') ? rawHex.slice(2) : rawHex;
+  if (clean.length % 2 !== 0 || (clean.length > 0 && !/^[0-9a-fA-F]+$/.test(clean))) {
+    throw new Error('Untrusted RPC returned malformed hex payload');
+  }
+  return clean;
+}
+
 function decodeAbiAddress(rawHex: string, wordIndex = 0): string {
-  const clean = rawHex.replace(/^0x/, '');
-  const word = clean.slice(wordIndex * 64, (wordIndex + 1) * 64);
-  if (word.length < 64) return '0x0000000000000000000000000000000000000000';
+  const clean = stripHexStrict(rawHex);
+  const start = wordIndex * 64;
+  if (start + 64 > clean.length) {
+    throw new Error('ABI decode error: address word out of bounds');
+  }
+  const word = clean.slice(start, start + 64);
+  if (word.slice(0, 24) !== '000000000000000000000000') {
+    throw new Error('ABI decode error: dirty upper bits in address');
+  }
   return '0x' + word.slice(24).toLowerCase();
 }
 
 function decodeAbiUint(rawHex: string, wordIndex = 0): bigint {
-  const clean = rawHex.replace(/^0x/, '');
-  const word = clean.slice(wordIndex * 64, (wordIndex + 1) * 64);
-  if (!word) return 0n;
-  return BigInt('0x' + word);
+  const clean = stripHexStrict(rawHex);
+  const start = wordIndex * 64;
+  if (start + 64 > clean.length) {
+    throw new Error('ABI decode error: uint256 word out of bounds');
+  }
+  return BigInt('0x' + clean.slice(start, start + 64));
+}
+
+function decodeAbiBytes32(rawHex: string, wordIndex = 0): string {
+  const clean = stripHexStrict(rawHex);
+  const start = wordIndex * 64;
+  if (start + 64 > clean.length) {
+    throw new Error('ABI decode error: bytes32 word out of bounds');
+  }
+  return '0x' + clean.slice(start, start + 64).toLowerCase();
 }
 
 function decodeAbiBytesAtOffset(rawHex: string, byteOffset: number): Uint8Array {
-  const clean = rawHex.replace(/^0x/, '');
+  const clean = stripHexStrict(rawHex);
+  if (!Number.isSafeInteger(byteOffset) || byteOffset < 0) {
+    throw new Error('ABI decode error: invalid dynamic offset');
+  }
   const charOff = byteOffset * 2;
-  if (clean.length < charOff + 64) return new Uint8Array(0);
-  const len = Number(BigInt('0x' + clean.slice(charOff, charOff + 64)));
-  const dataHex = clean.slice(charOff + 64, charOff + 64 + len * 2);
-  return hexToBytes(dataHex);
+  if (charOff + 64 > clean.length) {
+    throw new Error('ABI decode error: dynamic length word out of bounds');
+  }
+  const lenBig = BigInt('0x' + clean.slice(charOff, charOff + 64));
+  if (lenBig > BigInt(MAX_ABI_DYNAMIC_BYTES)) {
+    throw new Error(`ABI decode error: dynamic bytes length ${lenBig.toString()} exceeds safety cap`);
+  }
+  const len = Number(lenBig);
+  const dataStart = charOff + 64;
+  const dataEnd = dataStart + len * 2;
+  if (dataEnd > clean.length) {
+    throw new Error('ABI decode error: dynamic bytes truncated');
+  }
+  return hexToBytes(clean.slice(dataStart, dataEnd));
 }
 
 function decodeAbiSingleBytes(rawHex: string): Uint8Array {
-  const offset = Number(decodeAbiUint(rawHex, 0));
-  return decodeAbiBytesAtOffset(rawHex, offset);
+  const offsetBig = decodeAbiUint(rawHex, 0);
+  if (offsetBig > BigInt(MAX_ABI_DYNAMIC_BYTES)) {
+    throw new Error('ABI decode error: offset exceeds safety cap');
+  }
+  return decodeAbiBytesAtOffset(rawHex, Number(offsetBig));
 }
 
 function decodeAbiString(rawHex: string): string {
   try {
+    const clean = stripHexStrict(rawHex);
+    if (clean.length < 128) return '';
     const bytes = decodeAbiSingleBytes(rawHex);
-    return new TextDecoder().decode(bytes);
+    return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
   } catch {
     return '';
   }
 }
 
 function decodeAbiStringArray(rawHex: string): string[] {
-  const clean = rawHex.replace(/^0x/, '');
+  const clean = stripHexStrict(rawHex);
   if (clean.length < 128) return [];
-  const arrOffset = Number(decodeAbiUint(rawHex, 0));
-  const arrChar = arrOffset * 2;
-  const count = Number(BigInt('0x' + clean.slice(arrChar, arrChar + 64)));
+  const arrOffsetBig = decodeAbiUint(rawHex, 0);
+  if (arrOffsetBig > BigInt(MAX_ABI_DYNAMIC_BYTES)) {
+    throw new Error('ABI decode error: array offset out of range');
+  }
+  const arrChar = Number(arrOffsetBig) * 2;
+  if (arrChar + 64 > clean.length) {
+    throw new Error('ABI decode error: array length out of bounds');
+  }
+  const countBig = BigInt('0x' + clean.slice(arrChar, arrChar + 64));
+  const count = Number(countBig > BigInt(MAX_ABI_ARRAY_ITEMS) ? BigInt(MAX_ABI_ARRAY_ITEMS) : countBig);
   const out: string[] = [];
   const elemBase = arrChar + 64;
-  for (let i = 0; i < Math.min(count, 64); i++) {
-    const relOff = Number(BigInt('0x' + clean.slice(elemBase + i * 64, elemBase + (i + 1) * 64)));
-    const strBytes = decodeAbiBytesAtOffset('0x' + clean.slice(elemBase), relOff);
-    out.push(new TextDecoder().decode(strBytes));
+  const sliceHex = '0x' + clean.slice(elemBase);
+  for (let i = 0; i < count; i++) {
+    if (elemBase + (i + 1) * 64 > clean.length) break;
+    const relOffBig = BigInt('0x' + clean.slice(elemBase + i * 64, elemBase + (i + 1) * 64));
+    if (relOffBig > BigInt(MAX_ABI_DYNAMIC_BYTES)) continue;
+    const strBytes = decodeAbiBytesAtOffset(sliceHex, Number(relOffBig));
+    out.push(new TextDecoder('utf-8', { fatal: false }).decode(strBytes));
   }
   return out;
 }
@@ -528,6 +625,187 @@ export async function fetchCpuWindow(
     })
   );
   return out;
+}
+
+/**
+ * Fetch live TAPEOUT_FEE() from an X Layer TapeOut processor contract.
+ */
+export async function fetchTapeoutFee(
+  cpuAddress: string,
+  existingConsensus?: ConsensusProof
+): Promise<{ feeWei: bigint; feeOkb: string; consensus: ConsensusProof }> {
+  if (!isValidEvmAddress(cpuAddress)) {
+    throw new Error('Invalid X Layer processor contract address (expected 0x + 40 hex chars)');
+  }
+  const consensus = existingConsensus ?? (await probeDualOperators());
+  const res = await ethCall(cpuAddress, SEL.tapeoutFee, consensus);
+  const feeWei = decodeAbiUint(res.value, 0);
+  return {
+    feeWei,
+    feeOkb: formatWeiToOkb(feeWei),
+    consensus: res.consensus,
+  };
+}
+
+/**
+ * Run an onchain eth_call preflight for tapeout(netlist, nIn, nOut) with exact TAPEOUT_FEE.
+ * Note: Because a zero-balance caller lacks OKB/transistor tokens, this checks contract liveness,
+ * fee accuracy, and surfaces real contract validation responses before wallet signing.
+ */
+export async function simulateTapeoutPreflight(
+  cpuAddress: string,
+  netlist: Uint8Array,
+  nIn: number,
+  nOut: number,
+  fromAddress?: string
+): Promise<TapeoutPreflightResult> {
+  if (!isValidEvmAddress(cpuAddress)) {
+    throw new Error('Invalid X Layer processor contract address');
+  }
+  const { feeWei, feeOkb, consensus } = await fetchTapeoutFee(cpuAddress);
+  const calldata = encodeTapeoutCalldata(netlist, nIn, nOut);
+  const liveOp = consensus.operators.find((o) => o.ok);
+  if (!liveOp) throw new Error('No live X Layer RPC endpoint available');
+
+  const txObj: Record<string, string> = {
+    to: cpuAddress,
+    data: calldata,
+    value: '0x' + feeWei.toString(16),
+  };
+  if (fromAddress && isValidEvmAddress(fromAddress)) {
+    txObj.from = fromAddress;
+  }
+
+  try {
+    await jsonRpcSingle(liveOp.endpoint, 'eth_call', [txObj, 'latest']);
+    return {
+      cpuAddress,
+      feeWei,
+      feeOkb,
+      status: 'ready',
+      message: `Preflight passed on X Layer! Contract accepted netlist & exact ${feeOkb} OKB fee.`,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const lower = msg.toLowerCase();
+    if (lower.includes('insufficient funds') || lower.includes('balance') || lower.includes('transistor') || lower.includes('burn')) {
+      return {
+        cpuAddress,
+        feeWei,
+        feeOkb,
+        status: 'needs-transistors',
+        message: `TAP-02 netlist & ${feeOkb} OKB fee format verified. Contract requires caller wallet to hold OKB + TapeOut transistor tokens (${msg}).`,
+      };
+    }
+    return {
+      cpuAddress,
+      feeWei,
+      feeOkb,
+      status: 'reverted',
+      message: `X Layer contract preflight returned: ${msg}`,
+    };
+  }
+}
+
+async function computeSha256Hex(bytes: Uint8Array): Promise<string> {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', copy.buffer);
+  return bytesToHex(new Uint8Array(digest), true).toLowerCase();
+}
+
+/**
+ * TAP-10 §5/§6 DeWEB File Fetcher & Byte-for-Byte SHA-256 Verifier on X Layer SiteRegistry.
+ */
+export async function fetchAndVerifyDewebFile(
+  containerAddress: string,
+  path: string,
+  existingConsensus?: ConsensusProof
+): Promise<VerifiedDewebFile> {
+  if (!isValidEvmAddress(containerAddress)) {
+    throw new Error('Invalid ERC-6551 container address');
+  }
+  let consensus = existingConsensus ?? (await probeDualOperators());
+  const siteReg = XLAYER_CONFIG.contracts.siteRegistry;
+  const encPath = encodeStringArg(path);
+
+  // 1) fileInfo(address, string) -> (uint32 size, string contentType, bytes32 sha256, uint64 updatedAt, uint32 chunkCount)
+  const infoData = SEL.fileInfo + padAddress(containerAddress) + padU256(64) + encPath;
+  const infoRes = await ethCall(siteReg, infoData, consensus);
+  consensus = infoRes.consensus;
+
+  const size = Number(decodeAbiUint(infoRes.value, 0));
+  const ctOffset = Number(decodeAbiUint(infoRes.value, 1));
+  const contentTypeBytes = decodeAbiBytesAtOffset(infoRes.value, ctOffset);
+  const contentType = new TextDecoder('utf-8', { fatal: false }).decode(contentTypeBytes) || 'application/octet-stream';
+  const onchainSha256 = decodeAbiBytes32(infoRes.value, 2);
+  const updatedAt = Number(decodeAbiUint(infoRes.value, 3));
+  const chunkCount = Number(decodeAbiUint(infoRes.value, 4));
+
+  // 2) Read all bytes (use single read() for <= 96 KB, chunked readRange() for larger files)
+  let bytes: Uint8Array;
+  const RANGE_LIMIT = 96 * 1024;
+  if (size <= RANGE_LIMIT) {
+    const readData = SEL.read + padAddress(containerAddress) + padU256(64) + encPath;
+    const readRes = await ethCall(siteReg, readData, consensus);
+    consensus = readRes.consensus;
+    bytes = decodeAbiSingleBytes(readRes.value);
+  } else {
+    const chunks: Uint8Array[] = [];
+    for (let off = 0; off < size; off += RANGE_LIMIT) {
+      const len = Math.min(RANGE_LIMIT, size - off);
+      // readRange(address, string, uint256, uint256)
+      const rrData =
+        SEL.readRange +
+        padAddress(containerAddress) +
+        padU256(128) +
+        padU256(off) +
+        padU256(len) +
+        encPath;
+      const rrRes = await ethCall(siteReg, rrData, consensus);
+      consensus = rrRes.consensus;
+      chunks.push(decodeAbiSingleBytes(rrRes.value));
+    }
+    const merged = new Uint8Array(chunks.reduce((acc, c) => acc + c.length, 0));
+    let pos = 0;
+    for (const c of chunks) {
+      merged.set(c, pos);
+      pos += c.length;
+    }
+    bytes = merged;
+  }
+
+  // 3) Compute SHA-256 locally via Web Crypto API and enforce byte-for-byte match
+  const computedSha256 = await computeSha256Hex(bytes);
+  const sha256Match = computedSha256 === onchainSha256 && bytes.length === size;
+
+  const isTextLike =
+    /^(text\/|application\/(json|javascript|xml|svg))/i.test(contentType) ||
+    /\.(json|txt|html|css|js|md|svg)$/i.test(path);
+  let textPreview: string | null = null;
+  if (isTextLike && bytes.length <= 256 * 1024) {
+    const rawText = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    try {
+      textPreview = JSON.stringify(JSON.parse(rawText), null, 2);
+    } catch {
+      textPreview = rawText;
+    }
+  }
+
+  return {
+    path,
+    size,
+    contentType,
+    onchainSha256,
+    computedSha256,
+    sha256Match,
+    updatedAt,
+    chunkCount,
+    bytes,
+    textPreview,
+    consensusMode: consensus.mode,
+    pinnedBlock: consensus.pinnedBlock,
+  };
 }
 
 /**

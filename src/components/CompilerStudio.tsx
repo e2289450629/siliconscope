@@ -1,11 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Copy,
   Cpu,
   ExternalLink,
+  Loader2,
   Play,
   Send,
+  ShieldCheck,
   XCircle,
 } from 'lucide-react';
 import {
@@ -13,7 +15,14 @@ import {
   compileSiliconHDL,
   SILICON_PRESETS,
 } from '../engine/compiler';
-import { encodeTapeoutCalldata, XLAYER_CONFIG } from '../engine/xlayerRpc';
+import {
+  encodeTapeoutCalldata,
+  fetchTapeoutFee,
+  isValidEvmAddress,
+  simulateTapeoutPreflight,
+  TapeoutPreflightResult,
+  XLAYER_CONFIG,
+} from '../engine/xlayerRpc';
 
 interface CompilerStudioProps {
   onLoadIntoScope: (compiled: CompiledCircuit) => void;
@@ -33,8 +42,17 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope 
   const [source, setSource] = useState(SILICON_PRESETS[0].source);
   const [targetCpu, setTargetCpu] = useState('0x839bdd6fa7a66416a609a735e11de5411b98574e');
   const [copied, setCopied] = useState<'hex' | 'calldata' | null>(null);
+
+  const [feeInfo, setFeeInfo] = useState<{ feeWei: bigint; feeOkb: string } | null>(null);
+  const [feeError, setFeeError] = useState<string | null>(null);
+  const [loadingFee, setLoadingFee] = useState(false);
+
+  const [preflighting, setPreflighting] = useState(false);
+  const [preflight, setPreflight] = useState<TapeoutPreflightResult | null>(null);
+
   const [walletStatus, setWalletStatus] = useState<string | null>(null);
   const [walletError, setWalletError] = useState<string | null>(null);
+  const feeReqRef = useRef(0);
 
   const compileResult = useMemo(() => {
     try {
@@ -57,12 +75,40 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope 
     );
   }, [compileResult]);
 
+  // Dynamically read exact TAPEOUT_FEE() whenever target X Layer CPU changes
+  useEffect(() => {
+    setPreflight(null);
+    const trimmed = targetCpu.trim();
+    if (!isValidEvmAddress(trimmed)) {
+      setFeeInfo(null);
+      setFeeError('Enter a valid 42-character 0x X Layer processor contract address.');
+      return;
+    }
+    const reqId = ++feeReqRef.current;
+    setLoadingFee(true);
+    setFeeError(null);
+    fetchTapeoutFee(trimmed)
+      .then((res) => {
+        if (reqId !== feeReqRef.current) return;
+        setFeeInfo({ feeWei: res.feeWei, feeOkb: res.feeOkb });
+      })
+      .catch((err) => {
+        if (reqId !== feeReqRef.current) return;
+        setFeeInfo(null);
+        setFeeError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (reqId === feeReqRef.current) setLoadingFee(false);
+      });
+  }, [targetCpu]);
+
   const handleSelectPreset = (id: string) => {
     const p = SILICON_PRESETS.find((x) => x.id === id);
     if (!p) return;
     setPresetId(p.id);
     setCircuitName(p.title);
     setSource(p.source);
+    setPreflight(null);
   };
 
   const handleCopy = async (kind: 'hex' | 'calldata', text: string) => {
@@ -75,19 +121,53 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope 
     }
   };
 
+  const handlePreflight = async () => {
+    if (!compileResult.ok) return;
+    const trimmed = targetCpu.trim();
+    if (!isValidEvmAddress(trimmed)) {
+      setWalletError('Invalid target X Layer processor contract address.');
+      return;
+    }
+    setPreflighting(true);
+    setWalletError(null);
+    setPreflight(null);
+    try {
+      const res = await simulateTapeoutPreflight(
+        trimmed,
+        compileResult.compiled.netlist,
+        compileResult.compiled.nIn,
+        compileResult.compiled.nOut
+      );
+      setPreflight(res);
+      setFeeInfo({ feeWei: res.feeWei, feeOkb: res.feeOkb });
+    } catch (err) {
+      setWalletError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPreflighting(false);
+    }
+  };
+
   const handleTapeOutWallet = async () => {
     if (!compileResult.ok) return;
+    const trimmed = targetCpu.trim();
     setWalletError(null);
     setWalletStatus(null);
+
+    if (!isValidEvmAddress(trimmed)) {
+      setWalletError('Invalid target X Layer processor contract address.');
+      return;
+    }
     if (!window.ethereum) {
-      setWalletError('No EIP-1193 wallet detected. Install OKX Wallet or MetaMask to broadcast tapeout() on X Layer (Chain ID 196).');
+      setWalletError(
+        'No EIP-1193 wallet detected. Install OKX Wallet or MetaMask to broadcast tapeout() on X Layer (Chain ID 196).'
+      );
       return;
     }
     try {
+      const liveFee = feeInfo ?? (await fetchTapeoutFee(trimmed));
       const accounts = (await window.ethereum.request({ method: 'eth_requestAccounts' })) as string[];
       if (!accounts.length) throw new Error('Wallet connection cancelled');
 
-      // Switch to X Layer Chain ID 196 (0xc4)
       try {
         await window.ethereum.request({
           method: 'wallet_switchEthereumChain',
@@ -108,13 +188,16 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope 
         });
       }
 
-      setWalletStatus(`Connected ${accounts[0].slice(0, 8)}... on X Layer (196). Sending tapeout() prompt...`);
+      setWalletStatus(
+        `Connected ${accounts[0].slice(0, 8)}... on X Layer (196). Sending tapeout() with exact ${liveFee.feeOkb} OKB fee...`
+      );
       const txHash = (await window.ethereum.request({
         method: 'eth_sendTransaction',
         params: [
           {
             from: accounts[0],
-            to: targetCpu,
+            to: trimmed,
+            value: '0x' + liveFee.feeWei.toString(16),
             data: calldata,
           },
         ],
@@ -132,9 +215,9 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope 
       { rule: '§3.1 Opcodes & framing', pass: true, detail: `${c.netlist.length}B intact` },
       { rule: '§3.2 I/O bounds', pass: c.nIn <= 65536 && c.nOut >= 1, detail: `${c.nIn} in / ${c.nOut} out` },
       { rule: '§3.3 Tail outputs', pass: c.decoded.totalSignals >= 2 + c.nIn + c.nOut, detail: `${c.decoded.totalSignals} signals` },
-      { rule: '§3.4 Forward-only NAND', pass: c.decoded.valid, detail: 'Acyclic combinational DAG' },
+      { rule: '§3.4 Forward-only NAND', pass: c.decoded.valid, detail: 'Acyclic DAG' },
       { rule: '§3.5 LATCH feedback', pass: c.decoded.valid, detail: `${c.nState} state bit(s)` },
-      { rule: '§3.8 Signal cap < 2^24', pass: c.decoded.totalSignals < 16777216, detail: 'Within chain limit' },
+      { rule: '§3.8 Signal cap < 2^24', pass: c.decoded.totalSignals < 16777216, detail: 'Within cap' },
     ];
   }, [compileResult]);
 
@@ -226,28 +309,14 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope 
           <div className="panel-body">
             {compileResult.ok ? (
               <>
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(4, 1fr)',
-                    gap: '8px',
-                  }}
-                >
+                <div className="metric-grid-4">
                   {[
                     { k: 'NANDs', v: compileResult.compiled.nandCount },
                     { k: 'LATCHes', v: compileResult.compiled.latchCount },
                     { k: 'Bytes', v: compileResult.compiled.netlist.length },
                     { k: 'Transistors', v: compileResult.compiled.transistorsRequired },
                   ].map((m) => (
-                    <div
-                      key={m.k}
-                      style={{
-                        padding: '10px',
-                        background: 'var(--well)',
-                        border: '1px solid var(--hairline)',
-                        borderRadius: 'var(--r-md)',
-                      }}
-                    >
+                    <div key={m.k} className="metric-tile">
                       <div className="readout-k">{m.k}</div>
                       <div className="readout-v tabular" style={{ fontSize: '18px' }}>
                         {m.v}
@@ -261,25 +330,12 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope 
                   <div className="field-label" style={{ marginBottom: '8px' }}>
                     TAP-02 §3 Compliance Audit
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                  <div className="audit-grid-2">
                     {tap02Checks.map((chk) => (
-                      <div
-                        key={chk.rule}
-                        style={{
-                          padding: '7px 10px',
-                          background: 'var(--well)',
-                          border: '1px solid var(--hairline)',
-                          borderRadius: 'var(--r-sm)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '8px',
-                          fontSize: '11.5px',
-                        }}
-                      >
+                      <div key={chk.rule} className="audit-tile">
                         <span className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                          <CheckCircle2 size={13} color="var(--signal-hi)" />
-                          {chk.rule}
+                          <CheckCircle2 size={13} color="var(--signal-hi)" style={{ flexShrink: 0 }} />
+                          <span>{chk.rule}</span>
                         </span>
                         <span className="mono" style={{ color: 'var(--ink-tertiary)' }}>
                           {chk.detail}
@@ -291,7 +347,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope 
 
                 {/* Netlist Hex */}
                 <div className="field-group">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                     <span className="field-label">Raw TAP-02 Netlist Bytes</span>
                     <button
                       type="button"
@@ -304,7 +360,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope 
                   <div className="hex-box">{compileResult.compiled.netlistHex}</div>
                 </div>
 
-                {/* Tapeout Calldata & Wallet Broadcast */}
+                {/* Tapeout Calldata, Live Fee, Preflight & Wallet Broadcast */}
                 <div
                   style={{
                     padding: '12px',
@@ -317,41 +373,83 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope 
                   }}
                 >
                   <div className="field-group">
-                    <label className="field-label" htmlFor="target-cpu-addr">
-                      Target X Layer Processor Contract (Chain ID 196)
-                    </label>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <label className="field-label" htmlFor="target-cpu-addr">
+                        Target X Layer Processor Contract (Chain ID 196)
+                      </label>
+                      <span className={`badge ${feeInfo ? 'badge-copper' : 'badge-neutral'}`}>
+                        {loadingFee
+                          ? 'Reading TAPEOUT_FEE()...'
+                          : feeInfo
+                          ? `TAPEOUT_FEE: ${feeInfo.feeOkb} OKB`
+                          : 'Fee unavailable'}
+                      </span>
+                    </div>
                     <input
                       id="target-cpu-addr"
                       className="text-input"
                       value={targetCpu}
                       onChange={(e) => setTargetCpu(e.target.value)}
                     />
+                    {feeError && (
+                      <span className="mono" style={{ fontSize: '11px', color: 'var(--fault)' }}>
+                        {feeError}
+                      </span>
+                    )}
                   </div>
+
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
                       onClick={() => handleCopy('calldata', calldata)}
                     >
-                      <Copy size={13} /> {copied === 'calldata' ? 'Calldata Copied' : 'Copy tapeout() Calldata'}
+                      <Copy size={13} /> {copied === 'calldata' ? 'Calldata Copied' : 'Copy Calldata'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => void handlePreflight()}
+                      disabled={preflighting || !isValidEvmAddress(targetCpu)}
+                    >
+                      {preflighting ? <Loader2 size={13} className="spin" /> : <ShieldCheck size={13} />}
+                      Preflight on X Layer
                     </button>
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      onClick={handleTapeOutWallet}
+                      onClick={() => void handleTapeOutWallet()}
+                      disabled={!isValidEvmAddress(targetCpu)}
                     >
-                      <Send size={13} /> Broadcast via OKX / MetaMask
+                      <Send size={13} /> Broadcast ({feeInfo ? `${feeInfo.feeOkb} OKB` : 'OKX / MetaMask'})
                     </button>
-                    <a
-                      href={`${XLAYER_CONFIG.explorerUrl}/address/${targetCpu}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn btn-secondary btn-sm"
-                      style={{ textDecoration: 'none' }}
-                    >
-                      <ExternalLink size={13} /> OKLink
-                    </a>
+                    {isValidEvmAddress(targetCpu) && (
+                      <a
+                        href={`${XLAYER_CONFIG.explorerUrl}/address/${targetCpu.trim()}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-secondary btn-sm"
+                        style={{ textDecoration: 'none' }}
+                      >
+                        <ExternalLink size={13} /> OKLink
+                      </a>
+                    )}
                   </div>
+
+                  {preflight && (
+                    <div
+                      className={`alert ${
+                        preflight.status === 'ready'
+                          ? 'alert-ok'
+                          : preflight.status === 'needs-transistors'
+                          ? 'alert-copper'
+                          : 'alert-fault'
+                      }`}
+                      style={{ fontSize: '12px' }}
+                    >
+                      <span>{preflight.message}</span>
+                    </div>
+                  )}
                   {walletStatus && <div className="alert alert-ok" style={{ fontSize: '12px' }}>{walletStatus}</div>}
                   {walletError && <div className="alert alert-fault" style={{ fontSize: '12px' }}>{walletError}</div>}
                 </div>

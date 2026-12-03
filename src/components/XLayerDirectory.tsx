@@ -1,7 +1,16 @@
-import React from 'react';
-import { CheckCircle2, ExternalLink, RefreshCw, ShieldAlert, ArrowUpRight } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowUpRight,
+  CheckCircle2,
+  ExternalLink,
+  Loader2,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+} from 'lucide-react';
 import {
   CpuSummary,
+  fetchCpuWindow,
   NetworkSealReport,
   XLAYER_CONFIG,
 } from '../engine/xlayerRpc';
@@ -21,6 +30,40 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
   onRefresh,
   onSelectCpuCircuit,
 }) => {
+  const [onlyNonEmpty, setOnlyNonEmpty] = useState(false);
+  const [lookupIdx, setLookupIdx] = useState('');
+  const [lookingUp, setLookingUp] = useState(false);
+  const [lookedUpCpu, setLookedUpCpu] = useState<CpuSummary | null>(null);
+  const [lookupErr, setLookupErr] = useState<string | null>(null);
+
+  const displayedCpus = useMemo(() => {
+    const base = lookedUpCpu && !cpus.some((c) => c.index === lookedUpCpu.index)
+      ? [lookedUpCpu, ...cpus]
+      : cpus;
+    return onlyNonEmpty ? base.filter((c) => c.circuitCount > 0) : base;
+  }, [cpus, lookedUpCpu, onlyNonEmpty]);
+
+  const handleLookupCpu = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const num = Number.parseInt(lookupIdx.trim(), 10);
+    if (!Number.isInteger(num) || num < 0 || (seal && num >= seal.cpuCount)) {
+      setLookupErr(
+        seal ? `Enter a CPU index between 0 and ${seal.cpuCount - 1}.` : 'Enter a valid non-negative CPU index.'
+      );
+      return;
+    }
+    setLookingUp(true);
+    setLookupErr(null);
+    try {
+      const [found] = await fetchCpuWindow([num], seal?.consensus);
+      setLookedUpCpu(found);
+    } catch (err) {
+      setLookupErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLookingUp(false);
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {/* ERC-1967 Protocol Seal Audit */}
@@ -30,14 +73,14 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
             X Layer Protocol Seal &amp; Dual-RPC Integrity Audit (Area Code 2 · Chain ID 196)
           </h2>
           <button type="button" className="btn btn-secondary btn-sm" onClick={onRefresh} disabled={loading}>
-            <RefreshCw size={13} /> {loading ? 'Probing...' : 'Re-Probe X Layer'}
+            <RefreshCw size={13} className={loading ? 'spin' : undefined} /> {loading ? 'Probing...' : 'Re-Probe X Layer'}
           </button>
         </div>
 
         <div className="panel-body">
           {seal ? (
             <>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '10px' }}>
                 {[
                   {
                     name: 'ProcessorFactory (Proxy)',
@@ -68,19 +111,20 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '6px',
+                      minWidth: 0,
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                       <strong style={{ fontSize: '13px' }}>{item.name}</strong>
                       <span className={`badge ${item.valid ? 'badge-ok' : 'badge-fault'}`}>
                         {item.valid ? <CheckCircle2 size={12} /> : <ShieldAlert size={12} />}
                         {item.valid ? 'VERIFIED' : 'CHANGED'}
                       </span>
                     </div>
-                    <div className="mono" style={{ fontSize: '11px', color: 'var(--ink-tertiary)' }}>
+                    <div className="mono" style={{ fontSize: '11px', color: 'var(--ink-tertiary)', wordBreak: 'break-all' }}>
                       Proxy: {item.proxy}
                     </div>
-                    <div className="mono" style={{ fontSize: '11px', color: 'var(--ink-secondary)' }}>
+                    <div className="mono" style={{ fontSize: '11px', color: 'var(--ink-secondary)', wordBreak: 'break-all' }}>
                       ERC-1967 Impl: {item.impl}
                     </div>
                   </div>
@@ -124,15 +168,43 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
 
       {/* Live X Layer Processor Registry */}
       <div className="panel">
-        <div className="panel-head">
+        <div className="panel-head" style={{ flexWrap: 'wrap' }}>
           <h3 className="panel-title">
             Live TapeOut Processors on X Layer ({seal ? `${seal.cpuCount} total deployed` : 'Loading...'})
           </h3>
-          <span className="mono" style={{ fontSize: '11px', color: 'var(--ink-tertiary)' }}>
-            Showing Genesis (#0–#4) &amp; Latest Silicon Dies
-          </span>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <form onSubmit={(e) => void handleLookupCpu(e)} style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+              <input
+                type="number"
+                min={0}
+                max={seal ? seal.cpuCount - 1 : 99999}
+                className="text-input"
+                style={{ height: '32px', width: '132px', fontSize: '12px' }}
+                placeholder={seal ? `CPU #0..${seal.cpuCount - 1}` : 'CPU index'}
+                value={lookupIdx}
+                onChange={(e) => setLookupIdx(e.target.value)}
+                aria-label="Lookup X Layer CPU by index"
+              />
+              <button type="submit" className="btn btn-secondary btn-sm" disabled={lookingUp}>
+                {lookingUp ? <Loader2 size={13} className="spin" /> : <Search size={13} />}
+                Lookup
+              </button>
+            </form>
+
+            <button
+              type="button"
+              className={`preset-btn ${onlyNonEmpty ? 'active' : ''}`}
+              onClick={() => setOnlyNonEmpty((v) => !v)}
+            >
+              {onlyNonEmpty ? 'Showing Taped-Out Only' : 'Filter: Has Circuits'}
+            </button>
+          </div>
         </div>
+
         <div className="panel-body">
+          {lookupErr && <div className="alert alert-fault" style={{ fontSize: '12px' }}>{lookupErr}</div>}
+
           <div className="scope-well">
             <table className="data-table">
               <thead>
@@ -145,7 +217,7 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {cpus.map((cpu) => (
+                {displayedCpus.map((cpu) => (
                   <tr key={cpu.index}>
                     <td className="tabular" style={{ color: 'var(--copper)', fontWeight: 600 }}>
                       #{cpu.index}

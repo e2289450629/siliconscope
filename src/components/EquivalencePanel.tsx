@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Download, ShieldCheck, XCircle, Loader2 } from 'lucide-react';
 import {
   EquivalenceCertificate,
@@ -16,9 +16,12 @@ export const EquivalencePanel: React.FC<EquivalencePanelProps> = ({ bundle }) =>
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [cert, setCert] = useState<EquivalenceCertificate | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const runSeqRef = useRef(0);
 
   const bundleId = bundle ? `${bundle.cpuAddress}:${bundle.circuitId.toString()}` : null;
   useEffect(() => {
+    runSeqRef.current += 1;
+    setRunning(false);
     setCert(null);
     setError(null);
     setProgress(null);
@@ -26,18 +29,25 @@ export const EquivalencePanel: React.FC<EquivalencePanelProps> = ({ bundle }) =>
 
   const handleRun = async () => {
     if (!bundle) return;
+    const reqId = ++runSeqRef.current;
     setRunning(true);
     setError(null);
     setProgress({ done: 0, total: sampleCount });
     try {
       const result = await runOnchainEquivalenceAudit(bundle, sampleCount, (done, total) => {
-        setProgress({ done, total });
+        if (reqId === runSeqRef.current) {
+          setProgress({ done, total });
+        }
       });
+      if (reqId !== runSeqRef.current) return;
       setCert(result);
     } catch (err) {
+      if (reqId !== runSeqRef.current) return;
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setRunning(false);
+      if (reqId === runSeqRef.current) {
+        setRunning(false);
+      }
     }
   };
 
