@@ -48,7 +48,7 @@ import { CompilerStudio } from './components/CompilerStudio';
 import { XLayerDirectory } from './components/XLayerDirectory';
 import { ProtocolSpecSdk } from './components/ProtocolSpecSdk';
 import { TruthTableCard } from './components/TruthTableCard';
-import { QuickGuideModal, XLayerWalletModal } from './components/Modals';
+import { ConnectedSession, QuickGuideModal, XLayerWalletModal } from './components/Modals';
 import { I18N, Lang } from './i18n';
 
 type ActiveView = 'bench' | 'proof' | 'compiler' | 'deweb' | 'directory' | 'spec';
@@ -123,6 +123,7 @@ export function App() {
   const [demoMessage, setDemoMessage] = useState<string | null>(null);
   const [liveClock, setLiveClock] = useState(false);
   const [showWalletModal, setShowWalletModal] = useState(false);
+  const [walletSession, setWalletSession] = useState<ConnectedSession | null>(null);
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [wideSchematic, setWideSchematic] = useState(false);
   const [parentTrail, setParentTrail] = useState<
@@ -538,10 +539,25 @@ export function App() {
 
             <button
               type="button"
-              className="chrome-btn hide-mobile"
+              className={`chrome-btn hide-mobile ${walletSession ? 'connected-pill' : ''}`}
               onClick={() => setShowWalletModal(true)}
             >
-              <Layers size={12} color="var(--accent)" /> {t.headerWallet}
+              {walletSession ? (
+                <>
+                  <img
+                    src={walletSession.walletIcon}
+                    alt=""
+                    style={{ width: '14px', height: '14px', borderRadius: '3px' }}
+                  />
+                  <span className="mono">
+                    {walletSession.address.slice(0, 6)}...{walletSession.address.slice(-4)}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Layers size={12} color="var(--accent)" /> {t.headerWallet}
+                </>
+              )}
             </button>
 
             <div className="lang-segmented" role="group" aria-label="Language switch">
@@ -670,7 +686,7 @@ export function App() {
             <div className="bench-detail">
               {active && decoded ? (
                 <>
-                  {/* Active Die Instrument Bezel Bar */}
+                  {/* Clean Typographic Die Header (Zero Badge Soup) */}
                   <div className="die-bezel-bar">
                     <div className="die-bezel-left">
                       <div className="die-bezel-title-row">
@@ -689,17 +705,24 @@ export function App() {
                           </button>
                         )}
                         <h1 className="die-bezel-title">{active.title}</h1>
-                        <span className="badge badge-cobalt">{active.canonicalName}</span>
-                        <span className="badge badge-neutral">
-                          {active.nIn}-&gt;{active.nOut}
-                        </span>
-                        <span className="badge badge-neutral">{active.gateCount}G</span>
-                        <span className="badge badge-neutral">{active.netlist.length}B</span>
+                        <span className="die-addr-inline mono">{active.canonicalName}</span>
                         <span className={`badge ${decoded.valid ? 'badge-ok' : 'badge-fault'}`}>
-                          TAP-02 {decoded.valid ? 'PASS' : 'FAIL'}
+                          <span className="live-dot" />
+                          {decoded.valid
+                            ? lang === 'zh'
+                              ? 'TAP-02 已校验'
+                              : 'TAP-02 Verified'
+                            : 'Invalid'}
                         </span>
                       </div>
-                      <p className="die-bezel-sub">{activeSpecimenSummary}</p>
+                      <p className="die-bezel-sub">
+                        <span>{activeSpecimenSummary}</span>
+                        <span className="die-inline-metrics mono">
+                          {lang === 'zh'
+                            ? `${active.nIn} 入 ${active.nOut} 出 · ${active.gateCount} 门 · ${active.netlist.length} 字节`
+                            : `${active.nIn} In / ${active.nOut} Out · ${active.gateCount} Gates · ${active.netlist.length} Bytes`}
+                        </span>
+                      </p>
                     </div>
 
                     <div className="die-bezel-right">
@@ -1106,17 +1129,56 @@ export function App() {
         )}
       </main>
 
+      {/* Grounded Commercial Platform Footer */}
+      <footer className="eda-footer">
+        <div className="eda-footer-inner">
+          <div className="footer-left">
+            <span className="footer-brand">SiliconScope</span>
+            <span className="footer-sep">·</span>
+            <span>OKX X Layer Mainnet (Chain 196)</span>
+            <span className="footer-sep">·</span>
+            <span style={{ color: 'var(--signal-hi)', fontWeight: 500 }}>
+              {lang === 'zh' ? '核心工厂与注册表合约已核验' : 'Core Protocol Contracts Verified'}
+            </span>
+          </div>
+
+          <div className="footer-links">
+            <button
+              type="button"
+              className="footer-link-btn"
+              onClick={() => {
+                stopDemoAndClock();
+                navigate('spec');
+              }}
+            >
+              {lang === 'zh' ? 'TAP-02 / TAP-10 标准与 SDK' : 'TAP-02 / TAP-10 Spec & SDK'}
+            </button>
+            <a
+              href={`${XLAYER_CONFIG.explorerUrl}/address/${XLAYER_CONFIG.contracts.factory}`}
+              target="_blank"
+              rel="noreferrer"
+              className="footer-link-a"
+            >
+              OKLink Explorer <ExternalLink size={10} />
+            </a>
+            <a
+              href="https://github.com/TapeOutProtocol/TAPs"
+              target="_blank"
+              rel="noreferrer"
+              className="footer-link-a"
+            >
+              Protocol GitHub <ExternalLink size={10} />
+            </a>
+          </div>
+        </div>
+      </footer>
+
       {showWalletModal && (
         <XLayerWalletModal
           lang={lang}
-          pinnedBlock={consensusStatus?.pinnedBlock ?? null}
+          session={walletSession}
+          onSessionChange={setWalletSession}
           onClose={() => setShowWalletModal(false)}
-          onInspectAddress={(cpuAddress, circuitId) => {
-            stopDemoAndClock();
-            setParentTrail([]);
-            navigate('bench');
-            void loadFromXLayer({ cpuAddress, circuitId });
-          }}
         />
       )}
 

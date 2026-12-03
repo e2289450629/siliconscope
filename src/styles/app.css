@@ -214,6 +214,13 @@
   transform: scale(0.98);
 }
 
+.chrome-btn.connected-pill {
+  background: var(--bg-tint-primary);
+  border-color: var(--accent-ring);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
 .lang-segmented {
   display: inline-flex;
   padding: 2px;
@@ -674,10 +681,26 @@
   color: var(--ink-primary);
 }
 
+.die-addr-inline {
+  font-size: 11.5px;
+  color: var(--ink-tertiary);
+}
+
 .die-bezel-sub {
   margin: 0;
   font-size: 11.5px;
   color: var(--ink-tertiary);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.die-inline-metrics {
+  font-size: 11px;
+  color: var(--ink-secondary);
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
 }
 
 .die-bezel-right {
@@ -1651,6 +1674,273 @@
   font-size: 10.5px;
   color: var(--ink-tertiary);
   flex: 1 1 240px;
+}
+
+/* Commercial Wallet Connect Modal (RainbowKit / OKX Connect Grade) */
+.wallet-modal-clean {
+  max-width: 400px;
+}
+
+.wallet-modal-sub {
+  font-size: 11px;
+  color: var(--ink-tertiary);
+  margin-top: 2px;
+}
+
+.modal-close-icon {
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--ink-tertiary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.modal-close-icon:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+.wallet-list-clean {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.wallet-row-btn {
+  appearance: none;
+  width: 100%;
+  height: 50px;
+  padding: 0 12px;
+  border-radius: var(--r-md);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.wallet-row-btn:hover:not(:disabled) {
+  background: var(--bg-surface);
+  border-color: var(--accent-ring);
+}
+
+.wallet-row-btn.recommended {
+  background: var(--bg-tint-primary);
+  border-color: var(--accent-ring);
+}
+
+.wallet-row-btn.recommended:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.wallet-row-btn:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.wallet-row-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.wallet-brand-logo {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.wallet-row-name {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wallet-row-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--ink-tertiary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.wallet-row-tag.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.wallet-cancel-link {
+  appearance: none;
+  border: none;
+  background: transparent;
+  align-self: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-tertiary);
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.wallet-cancel-link:hover {
+  color: var(--ink-primary);
+  text-decoration: underline;
+}
+
+.connected-account-card {
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.connected-account-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.connected-addr {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.connected-net {
+  font-size: 11px;
+  color: var(--ink-tertiary);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.connected-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wallet-empty-box {
+  padding: 14px 12px;
+  border-radius: var(--r-md);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.wallet-foot-caption {
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 11px;
+  color: var(--ink-tertiary);
+  line-height: 1.48;
+  text-align: center;
+}
+
+/* Grounded Commercial Platform Footer */
+.eda-footer {
+  margin-top: auto;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border);
+  padding: 10px 16px;
+}
+
+.eda-footer-inner {
+  max-width: 1560px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--ink-tertiary);
+}
+
+.footer-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.footer-brand {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.footer-sep {
+  color: var(--ink-muted);
+}
+
+.footer-links {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.footer-link-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+.footer-link-btn:hover {
+  color: var(--accent-ink);
+  text-decoration: underline;
+}
+
+.footer-link-a {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.footer-link-a:hover {
+  color: var(--accent-ink);
+  text-decoration: underline;
 }
 
 .modal-backdrop {
