@@ -1,5 +1,6 @@
 import React from 'react';
 import { Play, RotateCcw, StepForward } from 'lucide-react';
+import { I18N, Lang } from '../i18n';
 
 export interface BeatSample {
   beat: number;
@@ -9,6 +10,7 @@ export interface BeatSample {
 }
 
 interface WaveformOscilloscopeProps {
+  lang: Lang;
   nIn: number;
   nOut: number;
   nState: number;
@@ -27,6 +29,7 @@ interface WaveformOscilloscopeProps {
 }
 
 export const WaveformOscilloscope: React.FC<WaveformOscilloscopeProps> = ({
+  lang,
   nIn,
   nOut,
   nState,
@@ -43,89 +46,78 @@ export const WaveformOscilloscope: React.FC<WaveformOscilloscopeProps> = ({
   onRunBeats,
   onReset,
 }) => {
-  // Build oscilloscope channels (capped cleanly for ultra-wide 32-input circuits)
+  const t = I18N[lang];
+
   const channels: Array<{
     key: string;
     label: string;
     kind: 'in' | 'state' | 'out';
     values: number[];
-    current: number;
   }> = [];
 
-  const inShown = Math.min(nIn, 8);
+  const inShown = Math.min(nIn, 6);
   for (let i = 0; i < inShown; i++) {
     channels.push({
       key: `in-${i}`,
       label: inputNames?.[i] ?? `IN[${i}]`,
       kind: 'in',
       values: history.map((h) => h.inputs[i] ?? 0),
-      current: currentInputs[i] ?? 0,
     });
   }
 
-  const stateShown = Math.min(nState, 8);
+  const stateShown = Math.min(nState, 6);
   for (let i = 0; i < stateShown; i++) {
     channels.push({
       key: `st-${i}`,
       label: latchNames?.[i] ?? `Q[${i}]`,
       kind: 'state',
       values: history.map((h) => h.state[i] ?? 0),
-      current: currentState[i] ?? 0,
     });
   }
 
-  const outShown = Math.min(nOut, 8);
+  const outShown = Math.min(nOut, 6);
   for (let i = 0; i < outShown; i++) {
     channels.push({
       key: `out-${i}`,
       label: outputNames?.[i] ?? `OUT[${i}]`,
       kind: 'out',
       values: history.map((h) => h.outputs[i] ?? 0),
-      current: currentOutputs[i] ?? 0,
     });
   }
 
-  const stepW = 36;
-  const labelW = 92;
-  const rowH = 34;
-  const slots = Math.max(10, history.length);
-  const svgW = labelW + slots * stepW + 18;
-  const svgH = Math.max(100, channels.length * rowH + 26);
+  const stepW = 30;
+  const labelW = 78;
+  const rowH = 28;
+  const slots = Math.max(9, history.length);
+  const svgW = labelW + slots * stepW + 14;
+  const svgH = Math.max(84, channels.length * rowH + 22);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
       {/* DIP Switch Input Bank */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '8px',
-          }}
-        >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
           <span className="field-label">
-            Input Pin DIP Bank ({nIn} {nIn === 1 ? 'bit' : 'bits'})
+            {t.inputsLabel} ({nIn})
           </span>
           {nIn > 0 && (
-            <div style={{ display: 'flex', gap: '6px' }}>
+            <div style={{ display: 'flex', gap: '5px' }}>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => onSetAllInputs(0)}>
-                All 0
+                {t.allZero}
               </button>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => onSetAllInputs(1)}>
-                All 1
+                {t.allOne}
               </button>
             </div>
           )}
         </div>
 
         {nIn === 0 ? (
-          <div className="alert alert-copper" style={{ fontSize: '12px' }}>
-            Autonomous 0-input circuit driven purely by internal LATCH state. Press Clock Beat below to observe state oscillations.
+          <div className="alert alert-copper" style={{ fontSize: '12px', padding: '7px 10px' }}>
+            {t.autonomousHint}
           </div>
         ) : (
-          <div className="dip-bank">
+          <div className="dip-bank" style={{ maxHeight: nIn > 12 ? '132px' : undefined, overflowY: nIn > 12 ? 'auto' : undefined }}>
             {Array.from({ length: Math.min(nIn, 32) }).map((_, idx) => {
               const bit = currentInputs[idx] ?? 0;
               return (
@@ -145,29 +137,23 @@ export const WaveformOscilloscope: React.FC<WaveformOscilloscopeProps> = ({
         )}
       </div>
 
-      {/* Live Output & State Terminal Readout */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: nState > 0 ? '1fr 1fr' : '1fr',
-          gap: '10px',
-        }}
-      >
+      {/* Live Output & Memory Readout */}
+      <div style={{ display: 'grid', gridTemplateColumns: nState > 0 ? '1fr 1fr' : '1fr', gap: '8px' }}>
         <div
           style={{
-            padding: '10px 12px',
+            padding: '8px 10px',
             background: 'var(--well)',
             border: '1px solid var(--hairline)',
             borderRadius: 'var(--r-md)',
           }}
         >
-          <div className="field-label" style={{ marginBottom: '6px' }}>
-            Output Pins (LSB first)
+          <div className="field-label" style={{ marginBottom: '5px' }}>
+            {t.outputsLabel}
           </div>
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-            {currentOutputs.slice(0, 16).map((b, i) => (
+          <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+            {currentOutputs.slice(0, 12).map((b, i) => (
               <span key={i} className={`badge ${b ? 'badge-ok' : 'badge-neutral'}`}>
-                {outputNames?.[i] ?? `OUT[${i}]`}={b}
+                {outputNames?.[i] ?? `OUT[${i}]`} = {b}
               </span>
             ))}
           </div>
@@ -176,17 +162,17 @@ export const WaveformOscilloscope: React.FC<WaveformOscilloscopeProps> = ({
         {nState > 0 && (
           <div
             style={{
-              padding: '10px 12px',
+              padding: '8px 10px',
               background: 'var(--well)',
               border: '1px solid var(--hairline)',
               borderRadius: 'var(--r-md)',
             }}
           >
-            <div className="field-label" style={{ marginBottom: '6px' }}>
-              Latch State Vector ({nState} bits)
+            <div className="field-label" style={{ marginBottom: '5px' }}>
+              {t.stateLabel}
             </div>
-            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              {currentState.slice(0, 16).map((b, i) => (
+            <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+              {currentState.slice(0, 12).map((b, i) => (
                 <span key={i} className={`badge ${b ? 'badge-copper' : 'badge-neutral'}`}>
                   {latchNames?.[i] ?? `Q[${i}]`}={b}
                 </span>
@@ -197,44 +183,38 @@ export const WaveformOscilloscope: React.FC<WaveformOscilloscopeProps> = ({
       </div>
 
       {/* Clock Controls */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
         <button type="button" className="btn btn-primary btn-sm" onClick={onStepBeat}>
-          <StepForward size={14} /> Step 1 Beat
+          <StepForward size={13} /> {t.step1}
         </button>
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => onRunBeats(8)}>
-          <Play size={14} /> Clock 8 Beats
+          <Play size={13} /> {t.run8}
         </button>
         <button type="button" className="btn btn-secondary btn-sm" onClick={onReset}>
-          <RotateCcw size={14} /> Reset Trace
+          <RotateCcw size={13} /> {t.reset}
         </button>
-        <span className="mono" style={{ fontSize: '12px', color: 'var(--ink-tertiary)', marginLeft: 'auto' }}>
-          Latest: T{history.length > 0 ? history[history.length - 1].beat : 0} ({history.length} shown)
+        <span className="mono" style={{ fontSize: '11px', color: 'var(--ink-tertiary)', marginLeft: 'auto' }}>
+          Latest: T{history.length > 0 ? history[history.length - 1].beat : 0} ({history.length})
         </span>
       </div>
 
-      {/* Digital Logic Waveform SVG */}
+      {/* Compact Digital Timing Waveform */}
       <div className="scope-well scope-grid-bg">
         <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`} role="img" aria-label="Digital timing waveform">
-          {/* Beat grid lines & real beat numbers */}
           {Array.from({ length: slots }).map((_, i) => {
             const x = labelW + i * stepW;
-            const beatNum = history[i]?.beat ?? (history.length > 0 ? history[history.length - 1].beat + (i - history.length + 1) : i);
+            const beatNum =
+              history[i]?.beat ??
+              (history.length > 0 ? history[history.length - 1].beat + (i - history.length + 1) : i);
             return (
               <g key={i}>
-                <line
-                  x1={x}
-                  y1={20}
-                  x2={x}
-                  y2={svgH}
-                  stroke="rgba(255,255,255,0.05)"
-                  strokeWidth={1}
-                />
+                <line x1={x} y1={18} x2={x} y2={svgH} stroke="rgba(255,255,255,0.05)" strokeWidth={1} />
                 <text
                   x={x + stepW / 2}
-                  y={14}
+                  y={12}
                   textAnchor="middle"
                   fill="#64748b"
-                  fontSize="10"
+                  fontSize="9.5"
                   fontFamily="IBM Plex Mono, monospace"
                 >
                   T{beatNum}
@@ -244,9 +224,9 @@ export const WaveformOscilloscope: React.FC<WaveformOscilloscopeProps> = ({
           })}
 
           {channels.map((ch, rowIdx) => {
-            const top = 24 + rowIdx * rowH;
-            const yHi = top + 7;
-            const yLo = top + 25;
+            const top = 20 + rowIdx * rowH;
+            const yHi = top + 6;
+            const yLo = top + 21;
             const strokeColor =
               ch.kind === 'out' ? '#22c55e' : ch.kind === 'state' ? '#38bdf8' : '#e5a00d';
 
@@ -259,42 +239,25 @@ export const WaveformOscilloscope: React.FC<WaveformOscilloscopeProps> = ({
                 pathD += `M ${x0} ${y} L ${x1} ${y}`;
               } else {
                 const prevY = ch.values[i - 1] ? yHi : yLo;
-                if (prevY !== y) {
-                  pathD += ` L ${x0} ${y}`;
-                }
+                if (prevY !== y) pathD += ` L ${x0} ${y}`;
                 pathD += ` L ${x1} ${y}`;
               }
             });
 
             return (
               <g key={ch.key}>
-                <line
-                  x1={0}
-                  y1={top + rowH}
-                  x2={svgW}
-                  y2={top + rowH}
-                  stroke="rgba(255,255,255,0.04)"
-                  strokeWidth={1}
-                />
+                <line x1={0} y1={top + rowH} x2={svgW} y2={top + rowH} stroke="rgba(255,255,255,0.04)" strokeWidth={1} />
                 <text
-                  x={10}
-                  y={top + 20}
+                  x={8}
+                  y={top + 17}
                   fill={strokeColor}
-                  fontSize="11"
+                  fontSize="10.5"
                   fontFamily="IBM Plex Mono, monospace"
                   fontWeight="600"
                 >
-                  {ch.label.length > 10 ? `${ch.label.slice(0, 9)}…` : ch.label}
+                  {ch.label.length > 9 ? `${ch.label.slice(0, 8)}…` : ch.label}
                 </text>
-                {pathD && (
-                  <path
-                    d={pathD}
-                    fill="none"
-                    stroke={strokeColor}
-                    strokeWidth={2}
-                    strokeLinejoin="miter"
-                  />
-                )}
+                {pathD && <path d={pathD} fill="none" stroke={strokeColor} strokeWidth={2} strokeLinejoin="miter" />}
               </g>
             );
           })}

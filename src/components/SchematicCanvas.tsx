@@ -6,6 +6,7 @@ interface SchematicCanvasProps {
   signals: number[];
   inputNames?: string[];
   outputNames?: string[];
+  drillLabel?: string;
   onInspectRef?: (cpuAddress: string, circuitId: bigint) => void;
 }
 
@@ -30,6 +31,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   signals,
   inputNames,
   outputNames,
+  drillLabel = 'Drill into REF Subcircuit:',
   onInspectRef,
 }) => {
   const [selectedSignal, setSelectedSignal] = useState<number | null>(null);
@@ -429,7 +431,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
       {onInspectRef && decoded.refDeps.length > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <span className="field-label">Drill into REF Subcircuit:</span>
+          <span className="field-label">{drillLabel}</span>
           {decoded.refDeps.map((dep, i) => (
             <button
               key={`${dep.cpu}-${dep.id.toString()}-${i}`}

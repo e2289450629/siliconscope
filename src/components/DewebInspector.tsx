@@ -5,12 +5,15 @@ import {
   OnchainCircuitBundle,
   VerifiedDewebFile,
 } from '../engine/xlayerRpc';
+import { I18N, Lang } from '../i18n';
 
 interface DewebInspectorProps {
+  lang: Lang;
   bundle: OnchainCircuitBundle | null;
 }
 
-export const DewebInspector: React.FC<DewebInspectorProps> = ({ bundle }) => {
+export const DewebInspector: React.FC<DewebInspectorProps> = ({ lang, bundle }) => {
+  const t = I18N[lang];
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [file, setFile] = useState<VerifiedDewebFile | null>(null);
@@ -26,9 +29,7 @@ export const DewebInspector: React.FC<DewebInspectorProps> = ({ bundle }) => {
     setLoading(false);
   }, [bundleKey]);
 
-  if (!bundle || !bundle.containerAddress) {
-    return null;
-  }
+  if (!bundle || !bundle.containerAddress) return null;
 
   const handleInspectFile = async (path: string) => {
     if (!bundle.containerAddress) return;
@@ -37,11 +38,7 @@ export const DewebInspector: React.FC<DewebInspectorProps> = ({ bundle }) => {
     setLoading(true);
     setError(null);
     try {
-      const verified = await fetchAndVerifyDewebFile(
-        bundle.containerAddress,
-        path,
-        bundle.consensus
-      );
+      const verified = await fetchAndVerifyDewebFile(bundle.containerAddress, path, bundle.consensus);
       if (reqId !== reqSeqRef.current) return;
       setFile(verified);
     } catch (err) {
@@ -56,108 +53,78 @@ export const DewebInspector: React.FC<DewebInspectorProps> = ({ bundle }) => {
   return (
     <section className="panel">
       <div className="panel-head">
-        <h2 className="panel-title">
-          <FileCode2 size={15} color="var(--signal-ref)" /> TAP-10 DeWEB Container &amp; SHA-256 Verifier
-        </h2>
+        <div className="panel-title-wrap">
+          <h2 className="panel-title">
+            <FileCode2 size={15} color="var(--signal-ref)" /> {t.dewebTitle}
+          </h2>
+          <p className="panel-hint">{bundle.dewebPaths.length > 0 ? t.dewebHint : t.dewebEmpty}</p>
+        </div>
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
           <span className={`badge ${bundle.isContainerOpened ? 'badge-ok' : 'badge-neutral'}`}>
-            {bundle.isContainerOpened ? 'ERC-6551 Opened' : 'Container Unopened'}
+            {bundle.isContainerOpened ? 'ERC-6551 Opened' : 'Unopened'}
           </span>
-          <span className={`badge ${bundle.isContainerLive ? 'badge-copper' : 'badge-neutral'}`}>
-            {bundle.isContainerLive ? 'Domain Live' : 'Unpaid / Preview'}
+          <span className="badge badge-neutral">
+            {bundle.dewebPathCount} file(s)
           </span>
         </div>
       </div>
 
-      <div className="panel-body">
-        <div
-          className="mono"
-          style={{
-            fontSize: '12px',
-            color: 'var(--ink-secondary)',
-            display: 'flex',
-            gap: '16px',
-            flexWrap: 'wrap',
-            wordBreak: 'break-all',
-          }}
-        >
-          <span>Container: {bundle.containerAddress}</span>
-          <span>SiteRegistry Files: {bundle.dewebPathCount}</span>
-        </div>
-
-        {bundle.dewebPaths.length === 0 ? (
-          <div style={{ fontSize: '12.5px', color: 'var(--ink-tertiary)' }}>
-            No onchain files are currently stored in X Layer SiteRegistry for this ERC-6551 container.
-            Try <strong>OnlyTestXLayer #1</strong> or <strong>TapeGate #1</strong> to inspect and SHA-256 verify live onchain DeWEB payloads.
+      {bundle.dewebPaths.length > 0 && (
+        <div className="panel-body">
+          <div className="preset-rail">
+            {bundle.dewebPaths.map((p) => (
+              <button
+                key={p}
+                type="button"
+                className={`preset-btn ${selectedPath === p ? 'active' : ''}`}
+                onClick={() => void handleInspectFile(p)}
+                disabled={loading}
+              >
+                {loading && selectedPath === p ? <Loader2 size={12} className="spin" /> : <ShieldCheck size={12} />}
+                <span className="mono">{p}</span>
+              </button>
+            ))}
           </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div className="preset-rail">
-              {bundle.dewebPaths.map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  className={`preset-btn ${selectedPath === p ? 'active' : ''}`}
-                  onClick={() => void handleInspectFile(p)}
-                  disabled={loading}
-                >
-                  {loading && selectedPath === p ? (
-                    <Loader2 size={12} className="spin" />
-                  ) : (
-                    <ShieldCheck size={12} />
-                  )}
-                  <span>{p}</span>
-                </button>
-              ))}
+
+          {error && (
+            <div className="alert alert-fault">
+              <XCircle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
+              <span>{error}</span>
             </div>
+          )}
 
-            {error && (
-              <div className="alert alert-fault">
-                <XCircle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
-                <span>{error}</span>
-              </div>
-            )}
-
-            {file && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div className={`alert ${file.sha256Match ? 'alert-ok' : 'alert-fault'}`}>
-                  {file.sha256Match ? (
-                    <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
-                  ) : (
-                    <XCircle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
-                  )}
-                  <div style={{ minWidth: 0 }}>
-                    <strong>
-                      {file.sha256Match
-                        ? `SHA-256 Byte-Verified (${file.size} bytes · ${file.contentType})`
-                        : 'SHA-256 integrity mismatch against onchain SiteRegistry!'}
-                    </strong>
-                    <div className="mono" style={{ fontSize: '11px', marginTop: '4px', wordBreak: 'break-all' }}>
-                      Onchain SHA-256: {file.onchainSha256}
-                      <br />
-                      WebCrypto SHA-256: {file.computedSha256} · Pinned Block #{file.pinnedBlock} ({file.consensusMode})
-                    </div>
+          {file && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div className={`alert ${file.sha256Match ? 'alert-ok' : 'alert-fault'}`}>
+                {file.sha256Match ? (
+                  <CheckCircle2 size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
+                ) : (
+                  <XCircle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
+                )}
+                <div style={{ minWidth: 0 }}>
+                  <strong>
+                    {file.sha256Match
+                      ? `${t.dewebVerified} (${file.size} B · ${file.contentType})`
+                      : 'SHA-256 mismatch!'}
+                  </strong>
+                  <div className="mono" style={{ fontSize: '11px', marginTop: '3px', wordBreak: 'break-all' }}>
+                    SHA-256: {file.computedSha256} · Block #{file.pinnedBlock} ({file.consensusMode})
                   </div>
                 </div>
-
-                {file.textPreview !== null && (
-                  <pre
-                    className="hex-box"
-                    style={{
-                      margin: 0,
-                      maxHeight: '220px',
-                      whiteSpace: 'pre-wrap',
-                      color: 'var(--ink-primary)',
-                    }}
-                  >
-                    {file.textPreview}
-                  </pre>
-                )}
               </div>
-            )}
-          </div>
-        )}
-      </div>
+
+              {file.textPreview !== null && (
+                <pre
+                  className="hex-box"
+                  style={{ margin: 0, maxHeight: '180px', whiteSpace: 'pre-wrap', color: 'var(--ink-primary)' }}
+                >
+                  {file.textPreview}
+                </pre>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 };
