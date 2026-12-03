@@ -442,62 +442,82 @@ async function callOperator(
   throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
 }
 
+const CONSENSUS_CACHE_TTL_MS = 8000;
+const consensusCache = new Map<string, { ts: number; promise: Promise<ConsensusProof> }>();
+
 /**
  * Pin a recent common block across OKX and dRPC independent operators (TAP-10 §4.2).
+ * Deduplicates concurrent / rapid probes within 8s so startup and switching avoid redundant RTTs.
  */
 export async function probeDualOperators(customRpcUrl?: string): Promise<ConsensusProof> {
-  const ops = customRpcUrl
-    ? [
-        ...XLAYER_CONFIG.operators,
-        { id: 'custom', label: 'Custom User RPC', urls: [customRpcUrl] },
-      ]
-    : [...XLAYER_CONFIG.operators];
-
-  const results: OperatorProbeStatus[] = await Promise.all(
-    ops.map(async (op) => {
-      try {
-        const res = await callOperator(op as (typeof XLAYER_CONFIG.operators)[number], 'eth_blockNumber', []);
-        const blk = Number(BigInt(res.result));
-        return {
-          operatorId: op.id,
-          label: op.label,
-          endpoint: res.endpoint,
-          ok: true,
-          blockNumber: blk,
-          latencyMs: res.latencyMs,
-        };
-      } catch (err) {
-        return {
-          operatorId: op.id,
-          label: op.label,
-          endpoint: op.urls[0],
-          ok: false,
-          blockNumber: null,
-          latencyMs: 0,
-          error: err instanceof Error ? err.message : String(err),
-        };
-      }
-    })
-  );
-
-  const liveBlocks = results
-    .filter((r) => r.ok && r.blockNumber !== null)
-    .map((r) => r.blockNumber as number);
-
-  if (liveBlocks.length === 0) {
-    throw new Error('All X Layer RPC endpoints failed. Check network or add a custom RPC URL.');
+  const cacheKey = (customRpcUrl ?? '').trim();
+  const cached = consensusCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < CONSENSUS_CACHE_TTL_MS) {
+    return cached.promise;
   }
 
-  // Pin 2 blocks behind the minimum reported tip so every live operator has state
-  const pinnedBlock = Math.max(1, Math.min(...liveBlocks) - 2);
-  const pinnedBlockHex = '0x' + pinnedBlock.toString(16);
+  const run = (async (): Promise<ConsensusProof> => {
+    const ops = customRpcUrl
+      ? [
+          ...XLAYER_CONFIG.operators,
+          { id: 'custom', label: 'Custom User RPC', urls: [customRpcUrl] },
+        ]
+      : [...XLAYER_CONFIG.operators];
 
-  return {
-    mode: liveBlocks.length >= 2 ? 'dual-verified' : 'single-fallback',
-    pinnedBlock,
-    pinnedBlockHex,
-    operators: results,
-  };
+    const results: OperatorProbeStatus[] = await Promise.all(
+      ops.map(async (op) => {
+        try {
+          const res = await callOperator(op as (typeof XLAYER_CONFIG.operators)[number], 'eth_blockNumber', []);
+          const blk = Number(BigInt(res.result));
+          return {
+            operatorId: op.id,
+            label: op.label,
+            endpoint: res.endpoint,
+            ok: true,
+            blockNumber: blk,
+            latencyMs: res.latencyMs,
+          };
+        } catch (err) {
+          return {
+            operatorId: op.id,
+            label: op.label,
+            endpoint: op.urls[0],
+            ok: false,
+            blockNumber: null,
+            latencyMs: 0,
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+      })
+    );
+
+    const liveBlocks = results
+      .filter((r) => r.ok && r.blockNumber !== null)
+      .map((r) => r.blockNumber as number);
+
+    if (liveBlocks.length === 0) {
+      throw new Error('All X Layer RPC endpoints failed. Check network or add a custom RPC URL.');
+    }
+
+    // Pin 2 blocks behind the minimum reported tip so every live operator has state
+    const pinnedBlock = Math.max(1, Math.min(...liveBlocks) - 2);
+    const pinnedBlockHex = '0x' + pinnedBlock.toString(16);
+
+    return {
+      mode: liveBlocks.length >= 2 ? 'dual-verified' : 'single-fallback',
+      pinnedBlock,
+      pinnedBlockHex,
+      operators: results,
+    };
+  })();
+
+  consensusCache.set(cacheKey, { ts: Date.now(), promise: run });
+  run.catch(() => {
+    if (consensusCache.get(cacheKey)?.promise === run) {
+      consensusCache.delete(cacheKey);
+    }
+  });
+  return run;
 }
 
 /**
@@ -917,13 +937,44 @@ export async function verifyIsRegisteredCpu(
   };
 }
 
+export async function fetchDewebContainerMeta(
+  containerAddress: string,
+  consensus: ConsensusProof
+): Promise<{ isContainerLive: boolean; dewebPathCount: number; dewebPaths: string[] }> {
+  const [liveRes, countRes, pathsRes] = await Promise.all([
+    ethCall(
+      XLAYER_CONFIG.contracts.domainBinding,
+      SEL.isContainerLive + padAddress(containerAddress),
+      consensus
+    ).catch(() => ({ value: '0x0' })),
+    ethCall(
+      XLAYER_CONFIG.contracts.siteRegistry,
+      SEL.pathCount + padAddress(containerAddress),
+      consensus
+    ).catch(() => ({ value: '0x0' })),
+    ethCall(
+      XLAYER_CONFIG.contracts.siteRegistry,
+      SEL.pathsRange + padAddress(containerAddress) + padU256(0) + padU256(20),
+      consensus
+    ).catch(() => ({ value: '0x' })),
+  ]);
+  const isContainerLive = decodeAbiUint(liveRes.value) !== 0n;
+  const dewebPathCount = Number(decodeAbiUint(countRes.value));
+  const dewebPaths =
+    dewebPathCount > 0
+      ? decodeAbiStringArray(pathsRes.value).slice(0, Math.min(dewebPathCount, 20))
+      : [];
+  return { isContainerLive, dewebPathCount, dewebPaths };
+}
+
 /**
  * Recursively resolve a live circuit on OKX X Layer including all REF subcircuits
  * and its ERC-6551 DeWEB container metadata, strictly pinned to one block.
  */
 export async function fetchOnchainCircuitBundle(
   target: { cpuIndex?: number; cpuAddress?: string; circuitId: bigint | number },
-  customRpcUrl?: string
+  customRpcUrl?: string,
+  options?: { deferDeweb?: boolean }
 ): Promise<OnchainCircuitBundle> {
   const circuitId = BigInt(target.circuitId);
   if (circuitId < 1n) {
@@ -934,10 +985,18 @@ export async function fetchOnchainCircuitBundle(
   let cpuAddress = target.cpuAddress?.toLowerCase();
   const cpuIndex: number | null = target.cpuIndex ?? null;
   const verifiedCpus = new Set<string>();
+  let pendingCpuCheck: Promise<{ isCpu: boolean; consensus: ConsensusProof }> | null = null;
 
   if (!cpuAddress) {
     if (cpuIndex === null) throw new Error('Provide either cpuIndex or cpuAddress');
-    const countRes = await ethCall(XLAYER_CONFIG.contracts.factory, SEL.cpuCount, consensus);
+    const [countRes, addrRes] = await Promise.all([
+      ethCall(XLAYER_CONFIG.contracts.factory, SEL.cpuCount, consensus),
+      cpuIndex >= 0
+        ? ethCall(XLAYER_CONFIG.contracts.factory, SEL.cpuAt + padU256(cpuIndex), consensus).catch(
+            () => null
+          )
+        : Promise.resolve(null),
+    ]);
     consensus = countRes.consensus;
     const totalCpus = Number(decodeAbiUint(countRes.value, 0));
     if (cpuIndex < 0 || cpuIndex >= totalCpus) {
@@ -945,22 +1004,15 @@ export async function fetchOnchainCircuitBundle(
         `TAP-10 no-such-cpu: CPU #${cpuIndex} does not exist on X Layer (valid range: 0..${totalCpus - 1}).`
       );
     }
-    const addrRes = await ethCall(
-      XLAYER_CONFIG.contracts.factory,
-      SEL.cpuAt + padU256(cpuIndex),
-      consensus
-    );
+    if (!addrRes) {
+      throw new Error(`Failed to resolve CPU #${cpuIndex} address from X Layer Factory.`);
+    }
     cpuAddress = decodeAbiAddress(addrRes.value);
     consensus = addrRes.consensus;
     verifiedCpus.add(cpuAddress);
   } else {
-    const chk = await verifyIsRegisteredCpu(cpuAddress, consensus);
-    consensus = chk.consensus;
-    if (!chk.isCpu) {
-      throw new Error(
-        `TAP-10 not-tapeout: Address ${cpuAddress} is not a registered TapeOut processor on X Layer Factory.`
-      );
-    }
+    // Verify ProcessorFactory.isCPU() in parallel with initial circuit calls (still strictly enforced before returning)
+    pendingCpuCheck = verifyIsRegisteredCpu(cpuAddress, consensus);
     verifiedCpus.add(cpuAddress);
   }
 
@@ -1014,8 +1066,12 @@ export async function fetchOnchainCircuitBundle(
     return { nIn, nOut, nState, gateCount, netlist };
   }
 
-  const [rootData, nameRes, ownerRes, containerRes, openedRes] = await Promise.all([
-    loadCircuitAndRefs(cpuAddress, circuitId, 0),
+  const [cpuCheckRes, rootData, nameRes, ownerRes, containerRes, openedRes] = await Promise.all([
+    pendingCpuCheck ?? Promise.resolve({ isCpu: true, consensus }),
+    loadCircuitAndRefs(cpuAddress, circuitId, 0).catch((err) => {
+      if (pendingCpuCheck) return null;
+      throw err;
+    }),
     ethCall(cpuAddress, SEL.name, consensus).catch(() => ({ value: '0x' })),
     ethCall(cpuAddress, SEL.ownerOf + padU256(circuitId), consensus).catch(() => ({ value: '0x' })),
     ethCall(
@@ -1030,6 +1086,16 @@ export async function fetchOnchainCircuitBundle(
     ).catch(() => ({ value: '0x0' })),
   ]);
 
+  consensus = cpuCheckRes.consensus;
+  if (!cpuCheckRes.isCpu) {
+    throw new Error(
+      `TAP-10 not-tapeout: Address ${cpuAddress} is not a registered TapeOut processor on X Layer Factory.`
+    );
+  }
+  if (!rootData) {
+    throw new Error(`Failed to fetch circuit #${circuitId.toString()} from ${cpuAddress}.`);
+  }
+
   const cpuName = decodeAbiString(nameRes.value) || `CPU ${cpuAddress.slice(0, 8)}`;
   const owner = ownerRes.value.length >= 66 ? decodeAbiAddress(ownerRes.value) : null;
   const containerAddress = containerRes.value.length >= 66 ? decodeAbiAddress(containerRes.value) : null;
@@ -1039,30 +1105,11 @@ export async function fetchOnchainCircuitBundle(
   let dewebPathCount = 0;
   let dewebPaths: string[] = [];
 
-  if (containerAddress) {
-    const [liveRes, countRes] = await Promise.all([
-      ethCall(
-        XLAYER_CONFIG.contracts.domainBinding,
-        SEL.isContainerLive + padAddress(containerAddress),
-        consensus
-      ).catch(() => ({ value: '0x0' })),
-      ethCall(
-        XLAYER_CONFIG.contracts.siteRegistry,
-        SEL.pathCount + padAddress(containerAddress),
-        consensus
-      ).catch(() => ({ value: '0x0' })),
-    ]);
-    isContainerLive = decodeAbiUint(liveRes.value) !== 0n;
-    dewebPathCount = Number(decodeAbiUint(countRes.value));
-
-    if (dewebPathCount > 0) {
-      const pathsRes = await ethCall(
-        XLAYER_CONFIG.contracts.siteRegistry,
-        SEL.pathsRange + padAddress(containerAddress) + padU256(0) + padU256(Math.min(dewebPathCount, 20)),
-        consensus
-      ).catch(() => ({ value: '0x' }));
-      dewebPaths = decodeAbiStringArray(pathsRes.value);
-    }
+  if (containerAddress && !options?.deferDeweb) {
+    const meta = await fetchDewebContainerMeta(containerAddress, consensus);
+    isContainerLive = meta.isContainerLive;
+    dewebPathCount = meta.dewebPathCount;
+    dewebPaths = meta.dewebPaths;
   }
 
   const canonicalTapeName =

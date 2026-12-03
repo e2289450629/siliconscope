@@ -269,18 +269,54 @@ export const XLayerWalletModal: React.FC<XLayerWalletModalProps> = ({
               )}
             </div>
           ) : (
-            <div className="wallet-empty-box">
-              <img src={FALLBACK_ICONS.okx} alt="OKX Wallet" className="wallet-brand-logo" />
-              <div>
-                <div style={{ fontWeight: 600, fontSize: '12.5px', color: 'var(--ink-primary)' }}>
-                  {lang === 'zh' ? '未检测到浏览器钱包扩展' : 'No Wallet Extension Detected'}
-                </div>
-                <div style={{ fontSize: '11.5px', color: 'var(--ink-tertiary)', marginTop: '2px' }}>
-                  {lang === 'zh'
-                    ? '安装 OKX Wallet 后即可一键部署自定义芯片到 X Layer。'
-                    : 'Install OKX Wallet to deploy synthesized chips on X Layer.'}
-                </div>
+            <div className="wallet-list-clean">
+              <div style={{ fontSize: '11.5px', color: 'var(--ink-tertiary)', lineHeight: 1.45, marginBottom: '2px' }}>
+                {lang === 'zh'
+                  ? '当前浏览器尚未安装钱包扩展。浏览与验证芯片免钱包可用；如需在 X Layer 流片上链，可一键安装：'
+                  : 'No browser wallet extension detected yet. Browsing & verifying need no wallet; install one below to deploy on X Layer:'}
               </div>
+              {[
+                {
+                  name: 'OKX Wallet',
+                  href: 'https://www.okx.com/web3',
+                  icon: FALLBACK_ICONS.okx,
+                  recommended: true,
+                },
+                {
+                  name: 'MetaMask',
+                  href: 'https://metamask.io/download/',
+                  icon: FALLBACK_ICONS.metamask,
+                  recommended: false,
+                },
+                {
+                  name: 'Rabby Wallet',
+                  href: 'https://rabby.io/',
+                  icon: FALLBACK_ICONS.rabby,
+                  recommended: false,
+                },
+              ].map((item) => (
+                <a
+                  key={item.name}
+                  href={item.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={`wallet-row-btn ${item.recommended ? 'recommended' : ''}`}
+                  style={{ textDecoration: 'none' }}
+                >
+                  <img src={item.icon} alt={item.name} className="wallet-brand-logo" />
+                  <span className="wallet-row-name">{item.name}</span>
+                  <span className={`wallet-row-tag ${item.recommended ? 'active' : ''}`}>
+                    {item.recommended
+                      ? lang === 'zh'
+                        ? '推荐安装'
+                        : 'Recommended'
+                      : lang === 'zh'
+                      ? '官网获取'
+                      : 'Install'}
+                  </span>
+                  <ExternalLink size={13} color="var(--ink-muted)" />
+                </a>
+              ))}
             </div>
           )}
 

@@ -30,6 +30,7 @@ import {
   CpuSummary,
   CURATED_XLAYER_CIRCUITS,
   fetchCpuWindow,
+  fetchDewebContainerMeta,
   fetchNetworkSealReport,
   fetchOnchainCircuitBundle,
   fetchTapeoutFee,
@@ -131,6 +132,7 @@ export function App() {
   >([]);
   const demoCancelRef = useRef(0);
   const loadSeqRef = useRef(0);
+  const specimenCacheRef = useRef<Map<string, ActiveCircuitModel>>(new Map());
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -228,14 +230,36 @@ export function App() {
   const loadFromXLayer = useCallback(
     async (
       target: { cpuIndex?: number; cpuAddress?: string; circuitId: number | bigint },
-      rpcOverride?: string
+      rpcOverride?: string,
+      options?: { bypassCache?: boolean }
     ): Promise<ActiveCircuitModel | null> => {
       const reqId = ++loadSeqRef.current;
+      const rpc = (rpcOverride ?? customRpcUrl).trim() || undefined;
+      const curatedMatch =
+        target.cpuAddress === undefined && target.cpuIndex !== undefined
+          ? CURATED_XLAYER_CIRCUITS.find((c) => c.cpuIndex === target.cpuIndex)
+          : undefined;
+      const effectiveTarget = curatedMatch
+        ? { ...target, cpuAddress: curatedMatch.cpuAddress }
+        : target;
+      const cacheKey = `${rpc ?? 'default'}::${
+        effectiveTarget.cpuAddress?.toLowerCase() ?? `idx-${effectiveTarget.cpuIndex}`
+      }#${BigInt(effectiveTarget.circuitId).toString()}`;
+
+      if (!options?.bypassCache) {
+        const cached = specimenCacheRef.current.get(cacheKey);
+        if (cached) {
+          setLoadError(null);
+          setQueryInput(cached.canonicalName);
+          initializeSimulation(cached);
+          return cached;
+        }
+      }
+
       setLoadingCircuit(true);
       setLoadError(null);
       try {
-        const rpc = (rpcOverride ?? customRpcUrl).trim() || undefined;
-        const bundle = await fetchOnchainCircuitBundle(target, rpc);
+        const bundle = await fetchOnchainCircuitBundle(effectiveTarget, rpc, { deferDeweb: true });
         if (reqId !== loadSeqRef.current) return null;
         setQueryInput(bundle.canonicalTapeName);
         const model: ActiveCircuitModel = {
@@ -252,7 +276,23 @@ export function App() {
           refMap: bundle.refMap,
           onchainBundle: bundle,
         };
+        specimenCacheRef.current.set(cacheKey, model);
         initializeSimulation(model);
+
+        if (bundle.containerAddress) {
+          void fetchDewebContainerMeta(bundle.containerAddress, bundle.consensus)
+            .then((meta) => {
+              const hydratedBundle: OnchainCircuitBundle = { ...bundle, ...meta };
+              const hydratedModel: ActiveCircuitModel = { ...model, onchainBundle: hydratedBundle };
+              specimenCacheRef.current.set(cacheKey, hydratedModel);
+              if (reqId === loadSeqRef.current) {
+                setActive((prev) =>
+                  prev && prev.canonicalName === model.canonicalName ? hydratedModel : prev
+                );
+              }
+            })
+            .catch(() => {});
+        }
         return model;
       } catch (err) {
         if (reqId !== loadSeqRef.current) return null;
@@ -301,11 +341,25 @@ export function App() {
   );
 
   useEffect(() => {
-    void loadFromXLayer({ cpuIndex: 0, circuitId: 1 }, '');
-    void refreshDirectory('');
-    fetchTapeoutFee('0x839bdd6fa7a66416a609a735e11de5411b98574e')
-      .then((res) => setLiveFeeOkb(res.feeOkb))
-      .catch(() => {});
+    let cancelled = false;
+    const initial = CURATED_XLAYER_CIRCUITS[0];
+    // Load the active first-screen die with full uncontested RPC bandwidth first,
+    // then hydrate the 478-CPU directory & live fee in the background.
+    void loadFromXLayer(
+      { cpuIndex: initial.cpuIndex, cpuAddress: initial.cpuAddress, circuitId: initial.circuitId },
+      ''
+    ).finally(() => {
+      if (cancelled) return;
+      void refreshDirectory('');
+      fetchTapeoutFee(initial.cpuAddress)
+        .then((res) => {
+          if (!cancelled) setLiveFeeOkb(res.feeOkb);
+        })
+        .catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -438,7 +492,7 @@ export function App() {
     stopDemoAndClock();
     setParentTrail([]);
     navigate('bench');
-    void loadFromXLayer(parsed.target);
+    void loadFromXLayer(parsed.target, undefined, { bypassCache: true });
   };
 
   const handleLoadCompiledIntoScope = (compiled: CompiledCircuit) => {

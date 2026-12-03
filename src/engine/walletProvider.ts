@@ -55,6 +55,11 @@ export const FALLBACK_ICONS = {
     encodeURIComponent(
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#17181e"/><rect x="8" y="9" width="4" height="14" rx="1.5" fill="#f7a600"/><rect x="14" y="13" width="4" height="10" rx="1.5" fill="#fff"/><rect x="20" y="9" width="4" height="14" rx="1.5" fill="#f7a600"/></svg>`
     ),
+  rabby:
+    "data:image/svg+xml;utf8," +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#7084ff"/><ellipse cx="13" cy="11.5" rx="2.4" ry="5.5" transform="rotate(-14 13 11.5)" fill="#fff"/><ellipse cx="19" cy="11.5" rx="2.4" ry="5.5" transform="rotate(14 19 11.5)" fill="#fff"/><circle cx="16" cy="19.5" r="6" fill="#fff"/><circle cx="14.2" cy="18.8" r="1.1" fill="#3141a8"/><circle cx="17.8" cy="18.8" r="1.1" fill="#3141a8"/></svg>`
+    ),
   generic:
     "data:image/svg+xml;utf8," +
     encodeURIComponent(
