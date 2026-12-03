@@ -393,13 +393,13 @@ function decodeAbiStringArray(rawHex: string): string[] {
   return out;
 }
 
-// --- Low-Level JSON-RPC with Dual-Operator Consensus ---
+// --- Low-Level JSON-RPC with Automatic Microtask Batching & Dual-Operator Consensus ---
 
-async function jsonRpcSingle(
+async function jsonRpcRawSingle(
   url: string,
   method: string,
   params: unknown[],
-  timeoutMs = 9000
+  timeoutMs = 7500
 ): Promise<{ result: string; latencyMs: number }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -425,21 +425,125 @@ async function jsonRpcSingle(
   }
 }
 
+interface PendingBatchItem {
+  id: number;
+  method: string;
+  params: unknown[];
+  timeoutMs: number;
+  resolve: (val: { result: string; latencyMs: number }) => void;
+  reject: (err: Error) => void;
+}
+
+const batchQueues = new Map<string, PendingBatchItem[]>();
+let nextBatchRpcId = 1;
+
+async function flushRpcBatch(url: string, items: PendingBatchItem[]): Promise<void> {
+  if (items.length === 1) {
+    const single = items[0];
+    try {
+      single.resolve(await jsonRpcRawSingle(url, single.method, single.params, single.timeoutMs));
+    } catch (err) {
+      single.reject(err instanceof Error ? err : new Error(String(err)));
+    }
+    return;
+  }
+
+  const maxTimeout = Math.max(...items.map((i) => i.timeoutMs));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), maxTimeout);
+  const t0 = performance.now();
+
+  try {
+    const payload = items.map((item) => ({
+      jsonrpc: '2.0',
+      id: item.id,
+      method: item.method,
+      params: item.params,
+    }));
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = (await res.json()) as unknown;
+    if (!Array.isArray(json)) {
+      throw new Error('Non-array JSON-RPC batch response');
+    }
+    const latencyMs = Math.round(performance.now() - t0);
+    const byId = new Map<number, { result?: string; error?: { message?: string; code?: number } }>();
+    for (const entry of json) {
+      if (entry && typeof entry === 'object' && 'id' in entry) {
+        byId.set(Number((entry as { id: number }).id), entry as { result?: string; error?: { message?: string; code?: number } });
+      }
+    }
+    for (const item of items) {
+      const match = byId.get(item.id);
+      if (!match) {
+        item.reject(new Error('Missing batch item response'));
+      } else if (match.error) {
+        item.reject(new Error(match.error.message || `RPC error ${match.error.code}`));
+      } else if (typeof match.result !== 'string') {
+        item.reject(new Error('Unexpected non-string RPC result'));
+      } else {
+        item.resolve({ result: match.result, latencyMs });
+      }
+    }
+  } catch {
+    // Fallback cleanly to individual calls if custom RPC node disables batching
+    await Promise.all(
+      items.map(async (item) => {
+        try {
+          item.resolve(await jsonRpcRawSingle(url, item.method, item.params, item.timeoutMs));
+        } catch (err) {
+          item.reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      })
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function jsonRpcSingle(
+  url: string,
+  method: string,
+  params: unknown[],
+  timeoutMs = 7500
+): Promise<{ result: string; latencyMs: number }> {
+  return new Promise((resolve, reject) => {
+    let queue = batchQueues.get(url);
+    if (!queue) {
+      queue = [];
+      batchQueues.set(url, queue);
+      queueMicrotask(() => {
+        const pending = batchQueues.get(url) ?? [];
+        batchQueues.delete(url);
+        for (let i = 0; i < pending.length; i += 24) {
+          void flushRpcBatch(url, pending.slice(i, i + 24));
+        }
+      });
+    }
+    queue.push({ id: nextBatchRpcId++, method, params, timeoutMs, resolve, reject });
+  });
+}
+
 async function callOperator(
   op: (typeof XLAYER_CONFIG.operators)[number],
   method: string,
   params: unknown[]
 ): Promise<{ endpoint: string; result: string; latencyMs: number }> {
-  let lastErr: unknown = null;
-  for (const url of op.urls) {
-    try {
+  if (op.urls.length === 1) {
+    const r = await jsonRpcSingle(op.urls[0], method, params);
+    return { endpoint: op.urls[0], ...r };
+  }
+  return Promise.any(
+    op.urls.map(async (url) => {
       const r = await jsonRpcSingle(url, method, params);
       return { endpoint: url, ...r };
-    } catch (err) {
-      lastErr = err;
-    }
-  }
-  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+    })
+  );
 }
 
 const CONSENSUS_CACHE_TTL_MS = 8000;
@@ -758,7 +862,10 @@ export async function fetchAndVerifyDewebFile(
   if (!isValidEvmAddress(containerAddress)) {
     throw new Error('Invalid ERC-6551 container address');
   }
-  let consensus = existingConsensus ?? (await probeDualOperators(customRpcUrl));
+  let consensus =
+    existingConsensus && existingConsensus.pinnedBlock > 0
+      ? existingConsensus
+      : await probeDualOperators(customRpcUrl);
   const siteReg = XLAYER_CONFIG.contracts.siteRegistry;
   const encPath = encodeStringArg(path);
 

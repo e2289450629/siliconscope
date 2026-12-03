@@ -40,6 +40,7 @@ import {
   XLAYER_CONFIG,
 } from './engine/xlayerRpc';
 import { EquivalenceCertificate } from './engine/equivalence';
+import { buildCuratedBootstrapBundles } from './engine/curatedSnapshots';
 import { SiliconCatalog } from './components/SiliconCatalog';
 import { SchematicCanvas } from './components/SchematicCanvas';
 import { BeatSample, WaveformOscilloscope } from './components/WaveformOscilloscope';
@@ -85,12 +86,73 @@ function getInitialView(): ActiveView {
   return 'bench';
 }
 
+function bundleToActiveModel(bundle: OnchainCircuitBundle): ActiveCircuitModel {
+  return {
+    sourceKind: 'xlayer-onchain',
+    title: `${bundle.cpuName} #${bundle.circuitId.toString()}`,
+    subtitle: `X Layer CPU ${bundle.cpuIndex !== null ? `#${bundle.cpuIndex}` : ''} (${bundle.cpuAddress})`,
+    canonicalName: bundle.canonicalTapeName,
+    nIn: bundle.nIn,
+    nOut: bundle.nOut,
+    nState: bundle.nState,
+    gateCount: bundle.gateCount,
+    netlist: bundle.netlist,
+    netlistHex: bundle.netlistHex,
+    refMap: bundle.refMap,
+    onchainBundle: bundle,
+  };
+}
+
+function createInitialBenchState() {
+  const bootstrapBundles = buildCuratedBootstrapBundles();
+  const cache = new Map<string, ActiveCircuitModel>();
+  for (const [k, b] of bootstrapBundles.entries()) {
+    cache.set(k, bundleToActiveModel(b));
+  }
+  const initialKey = `default::${CURATED_XLAYER_CIRCUITS[0].cpuAddress.toLowerCase()}#${CURATED_XLAYER_CIRCUITS[0].circuitId}`;
+  const model = cache.get(initialKey) ?? null;
+  if (!model) {
+    return {
+      cache,
+      model: null as ActiveCircuitModel | null,
+      inputs: [] as number[],
+      state: [] as number[],
+      history: [] as BeatSample[],
+    };
+  }
+  const initIn =
+    model.nState === 0 && model.nIn >= 2
+      ? Array.from({ length: model.nIn }, (_, i) => (i === 0 ? 1 : 0))
+      : new Array<number>(model.nIn).fill(0);
+  const initSt = new Array<number>(model.nState).fill(0);
+  let history: BeatSample[] = [];
+  try {
+    const first = evaluateOneBeat(
+      {
+        cpu: model.onchainBundle?.cpuAddress,
+        id: model.onchainBundle?.circuitId,
+        nIn: model.nIn,
+        nOut: model.nOut,
+        netlist: model.netlist,
+      },
+      initIn,
+      initSt,
+      model.refMap
+    );
+    history = [{ beat: 0, inputs: initIn, state: initSt, outputs: first.outputs }];
+  } catch {
+    history = [];
+  }
+  return { cache, model, inputs: initIn, state: initSt, history };
+}
+
 export function App() {
   const [lang] = useState<Lang>('en');
   const [theme, setTheme] = useState<ThemeMode>('light');
   const [view, setView] = useState<ActiveView>(getInitialView);
   const t = I18N[lang];
 
+  const [boot] = useState(createInitialBenchState);
   const [queryInput, setQueryInput] = useState('1.2.0.tape');
   const [customRpcUrl, setCustomRpcUrl] = useState('');
   const [loadingCircuit, setLoadingCircuit] = useState(false);
@@ -101,10 +163,10 @@ export function App() {
   const [directoryCpus, setDirectoryCpus] = useState<CpuSummary[]>([]);
   const [loadingDirectory, setLoadingDirectory] = useState(false);
 
-  const [active, setActive] = useState<ActiveCircuitModel | null>(null);
-  const [inputs, setInputs] = useState<number[]>([]);
-  const [latchState, setLatchState] = useState<number[]>([]);
-  const [history, setHistory] = useState<BeatSample[]>([]);
+  const [active, setActive] = useState<ActiveCircuitModel | null>(boot.model);
+  const [inputs, setInputs] = useState<number[]>(boot.inputs);
+  const [latchState, setLatchState] = useState<number[]>(boot.state);
+  const [history, setHistory] = useState<BeatSample[]>(boot.history);
   const [lastCert, setLastCert] = useState<EquivalenceCertificate | null>(null);
   const [verifyTriggerSeq, setVerifyTriggerSeq] = useState(0);
 
@@ -120,7 +182,7 @@ export function App() {
   >([]);
   const demoCancelRef = useRef(0);
   const loadSeqRef = useRef(0);
-  const specimenCacheRef = useRef<Map<string, ActiveCircuitModel>>(new Map());
+  const specimenCacheRef = useRef<Map<string, ActiveCircuitModel>>(boot.cache);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -240,6 +302,21 @@ export function App() {
           setLoadError(null);
           setQueryInput(cached.canonicalName);
           initializeSimulation(cached);
+          const b = cached.onchainBundle;
+          if (b && b.containerAddress && b.dewebPathCount > 0 && b.dewebPaths.length === 0 && b.consensus.pinnedBlock > 0) {
+            void fetchDewebContainerMeta(b.containerAddress, b.consensus)
+              .then((meta) => {
+                const hydrated: ActiveCircuitModel = {
+                  ...cached,
+                  onchainBundle: { ...b, ...meta },
+                };
+                specimenCacheRef.current.set(cacheKey, hydrated);
+                setActive((prev) =>
+                  prev && prev.canonicalName === cached.canonicalName ? hydrated : prev
+                );
+              })
+              .catch(() => {});
+          }
           return cached;
         }
       }
@@ -302,6 +379,22 @@ export function App() {
         const rpc = (rpcOverride ?? customRpcUrl).trim() || undefined;
         const report = await fetchNetworkSealReport(rpc);
         setSeal(report);
+        // Upgrade any 0ms bootstrap models with live verified Dual-RPC block consensus
+        if (!rpc) {
+          for (const [k, m] of specimenCacheRef.current.entries()) {
+            if (m.onchainBundle && m.onchainBundle.consensus.pinnedBlock === 0) {
+              specimenCacheRef.current.set(k, {
+                ...m,
+                onchainBundle: { ...m.onchainBundle, consensus: report.consensus },
+              });
+            }
+          }
+          setActive((prev) =>
+            prev && prev.onchainBundle && prev.onchainBundle.consensus.pinnedBlock === 0
+              ? { ...prev, onchainBundle: { ...prev.onchainBundle, consensus: report.consensus } }
+              : prev
+          );
+        }
         const count = report.cpuCount;
         const sampleIndices = Array.from(
           new Set([
@@ -331,20 +424,14 @@ export function App() {
   useEffect(() => {
     let cancelled = false;
     const initial = CURATED_XLAYER_CIRCUITS[0];
-    // Load the active first-screen die with full uncontested RPC bandwidth first,
-    // then hydrate the 478-CPU directory & live fee in the background.
-    void loadFromXLayer(
-      { cpuIndex: initial.cpuIndex, cpuAddress: initial.cpuAddress, circuitId: initial.circuitId },
-      ''
-    ).finally(() => {
-      if (cancelled) return;
-      void refreshDirectory('');
-      fetchTapeoutFee(initial.cpuAddress)
-        .then((res) => {
-          if (!cancelled) setLiveFeeOkb(res.feeOkb);
-        })
-        .catch(() => {});
-    });
+    // First-screen specimen renders in 0ms from verified immutable snapshot;
+    // hydrate live Dual-RPC quorum, 480-CPU directory, and live fee in parallel without blocking UI.
+    void refreshDirectory('');
+    fetchTapeoutFee(initial.cpuAddress)
+      .then((res) => {
+        if (!cancelled) setLiveFeeOkb(res.feeOkb);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -507,7 +594,10 @@ export function App() {
     navigate('bench');
   };
 
-  const consensusStatus = active?.onchainBundle?.consensus ?? seal?.consensus ?? null;
+  const consensusStatus =
+    (active?.onchainBundle?.consensus?.pinnedBlock ? active.onchainBundle.consensus : null) ??
+    seal?.consensus ??
+    null;
 
   const activeSpecimenSummary = useMemo(() => {
     if (!active) return '';

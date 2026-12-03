@@ -14,6 +14,7 @@ import {
 import {
   callOnchainEvalOrStep,
   OnchainCircuitBundle,
+  probeDualOperators,
   XLAYER_CONFIG,
 } from './xlayerRpc';
 
@@ -70,7 +71,8 @@ export async function runOnchainEquivalenceAudit(
   };
 
   const results: EquivalenceVectorResult[] = [];
-  let activeConsensus = bundle.consensus;
+  let activeConsensus =
+    bundle.consensus.pinnedBlock > 0 ? bundle.consensus : await probeDualOperators();
 
   if (bundle.nState === 0) {
     // Combinational: exhaustively check up to 16 vectors if nIn <= 4, otherwise deterministic boundary + PRNG vectors
