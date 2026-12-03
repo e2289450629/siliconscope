@@ -1,5 +1,9 @@
 # SiliconScope · OKX X Layer TapeOut Circuit Analyzer & TAP-02 Workbench
 
+> **Live Demo:** https://siliconscope.vercel.app/  
+> **GitHub Repository:** https://github.com/e2289450629/siliconscope  
+> **Target Network:** OKX X Layer Mainnet (Chain ID `196`, TapeOut Area Code `2`)
+
 **SiliconScope** is a zero-server, pure-client hardware logic analyzer, **SiliconHDL-to-TAP-02** compiler, and **Dual-RPC Bit-Exact Equivalence Prover** built natively for the **TapeOut Protocol** on **OKX X Layer (Chain ID `196`, Area Code `2`)**.
 
 > Live Chain Verified: Connects directly from the browser to **OKX Primary RPC** (`https://rpc.xlayer.tech`) and **dRPC** (`https://xlayer.drpc.org`) under **TAP-10 §4.1** byte-for-byte pinned-block quorum, auditing 478+ live TapeOut processors on X Layer Mainnet.
