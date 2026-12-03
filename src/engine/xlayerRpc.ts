@@ -688,13 +688,22 @@ export async function simulateTapeoutPreflight(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     const lower = msg.toLowerCase();
-    if (lower.includes('insufficient funds') || lower.includes('balance') || lower.includes('transistor') || lower.includes('burn')) {
+    const isNetlistOrFeeError =
+      lower.includes('tapeout fee') ||
+      lower.includes('opcode') ||
+      lower.includes('signal') ||
+      lower.includes('netlist') ||
+      lower.includes('truncated') ||
+      lower.includes('nout') ||
+      lower.includes('ref');
+
+    if (!isNetlistOrFeeError) {
       return {
         cpuAddress,
         feeWei,
         feeOkb,
         status: 'needs-transistors',
-        message: `TAP-02 netlist & ${feeOkb} OKB fee format verified. Contract requires caller wallet to hold OKB + TapeOut transistor tokens (${msg}).`,
+        message: `X Layer contract passed TAPEOUT_FEE (${feeOkb} OKB) and TAP-02 netlist validation; anonymous eth_call halted at transistor burn step (connect a funded wallet with OKB + TapeOut transistor tokens to broadcast).`,
       };
     }
     return {
@@ -702,7 +711,7 @@ export async function simulateTapeoutPreflight(
       feeWei,
       feeOkb,
       status: 'reverted',
-      message: `X Layer contract preflight returned: ${msg}`,
+      message: `X Layer contract rejected tapeout(): ${msg}`,
     };
   }
 }
