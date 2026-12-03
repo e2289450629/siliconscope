@@ -452,7 +452,7 @@ export function analyzeCircuitTree(
   const seenRefs = new Set<CircuitKey>();
 
   function walk(
-    def: CircuitDefinition,
+    _def: CircuitDefinition,
     dec: DecodedNetlist,
     depth: number,
     stack: Set<CircuitKey>
