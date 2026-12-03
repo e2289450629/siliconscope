@@ -66,7 +66,7 @@ Until now, builders taping out circuits on X Layer had no dedicated workbench to
 npm install
 npm test        # Runs TAP-02 unit tests, HDL compiler proofs & live X Layer mainnet equivalence tests
 npm run dev     # Starts local workbench at http://localhost:5173
-npm run build   # Production zero-server static bundle (~93 kB gzipped, DeWEB-ready)
+npm run build   # Production zero-server static bundle (~120 kB gzipped, DeWEB-ready)
 ```
 
 ---
