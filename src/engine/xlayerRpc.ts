@@ -520,8 +520,10 @@ async function jsonRpcSingle(
       queueMicrotask(() => {
         const pending = batchQueues.get(url) ?? [];
         batchQueues.delete(url);
-        for (let i = 0; i < pending.length; i += 24) {
-          void flushRpcBatch(url, pending.slice(i, i + 24));
+        // dRPC public tier caps JSON-RPC batches at 3 items; OKX endpoints accept up to 24
+        const maxBatch = url.includes('drpc.org') ? 3 : 24;
+        for (let i = 0; i < pending.length; i += maxBatch) {
+          void flushRpcBatch(url, pending.slice(i, i + maxBatch));
         }
       });
     }

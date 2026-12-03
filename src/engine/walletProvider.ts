@@ -105,7 +105,8 @@ export function initWalletDiscovery(): void {
       const { isOkx, isBinance } = classifyWallet(name, rdns, detail.provider);
       const rawIcon = detail.info.icon;
       const safeIcon =
-        rawIcon && (rawIcon.startsWith('data:image/') || rawIcon.startsWith('https://'))
+        rawIcon &&
+        (/^data:image\/(svg\+xml|png|webp|jpeg|gif)[;,]/i.test(rawIcon) || rawIcon.startsWith('https://'))
           ? rawIcon
           : resolveFallbackIcon(name, rdns, isOkx);
       announcedMap.set(rdns, {

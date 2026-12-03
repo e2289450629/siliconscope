@@ -22,8 +22,10 @@ import {
   encodeTapeoutCalldata,
   fetchTapeoutFee,
   isValidEvmAddress,
+  probeDualOperators,
   simulateTapeoutPreflight,
   TapeoutPreflightResult,
+  verifyIsRegisteredCpu,
   XLAYER_CONFIG,
 } from '../engine/xlayerRpc';
 import { SchematicCanvas } from './SchematicCanvas';
@@ -241,7 +243,17 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
       return;
     }
     try {
-      const liveFee = feeInfo ?? (await fetchTapeoutFee(trimmed, undefined, customRpcUrl));
+      const consensus = await probeDualOperators(customRpcUrl);
+      const [liveFee, cpuVerify] = await Promise.all([
+        feeInfo ? Promise.resolve(feeInfo) : fetchTapeoutFee(trimmed, consensus, customRpcUrl),
+        verifyIsRegisteredCpu(trimmed, consensus),
+      ]);
+      if (!cpuVerify.isCpu) {
+        throw new Error(
+          'Target address is not a registered TapeOut processor on X Layer Factory. Aborting transaction for fund safety.'
+        );
+      }
+
       const accounts = walletSession?.address
         ? [walletSession.address]
         : ((await requestWithTimeout(
@@ -267,6 +279,13 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
             },
           ],
         });
+      }
+
+      const activeChainHex = ((await provider.request({ method: 'eth_chainId' })) as string)?.toLowerCase();
+      if (activeChainHex !== XLAYER_CONFIG.chainIdHex) {
+        throw new Error(
+          `Wallet is on chain ${activeChainHex || 'unknown'} instead of OKX X Layer Mainnet (196). Switch network before deploying.`
+        );
       }
 
       onWalletSessionChange?.({
