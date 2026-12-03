@@ -539,7 +539,7 @@ export function App() {
 
             <button
               type="button"
-              className={`chrome-btn hide-mobile ${walletSession ? 'connected-pill' : ''}`}
+              className={`chrome-btn ${walletSession ? 'connected-pill' : ''}`}
               onClick={() => setShowWalletModal(true)}
             >
               {walletSession ? (
@@ -852,7 +852,9 @@ export function App() {
                 <div className="surface-card" style={{ padding: '48px 16px', alignItems: 'center', gap: '8px' }}>
                   <Loader2 size={16} className="spin" color="var(--accent)" />
                   <span className="mono" style={{ color: 'var(--ink-tertiary)', fontSize: '11.5px' }}>
-                    Fetching binary TAP-02 netlist from OKX X Layer...
+                    {lang === 'zh'
+                      ? '正在从 OKX X Layer 主网读取二进制晶圆网表...'
+                      : 'Fetching binary TAP-02 netlist from OKX X Layer...'}
                   </span>
                 </div>
               )}
@@ -1054,6 +1056,8 @@ export function App() {
             <CompilerStudio
               lang={lang}
               theme={theme}
+              walletSession={walletSession}
+              onWalletSessionChange={setWalletSession}
               onLoadIntoScope={handleLoadCompiledIntoScope}
               onFeeLoaded={(fee) => setLiveFeeOkb(fee)}
               customRpcUrl={customRpcUrl || undefined}
@@ -1071,8 +1075,8 @@ export function App() {
                 </h1>
                 <p className="page-sub">
                   {lang === 'zh'
-                    ? '直接从 X Layer SiteRegistry 合约流式拼接芯片容器字节，在浏览器内执行 WebCrypto SHA-256 校验。'
-                    : 'Stream raw container chunks from X Layer SiteRegistry and compute WebCrypto SHA-256 digests locally.'}
+                    ? '直接从 X Layer SiteRegistry 合约流式拼接芯片容器字节，在浏览器本地完成原生 SHA-256 完整性校验。'
+                    : 'Stream raw container chunks from X Layer SiteRegistry and compute native browser SHA-256 digests locally.'}
                 </p>
               </div>
             </div>

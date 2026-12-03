@@ -29,15 +29,27 @@ import {
 import { SchematicCanvas } from './SchematicCanvas';
 import { TruthTableCard } from './TruthTableCard';
 import {
+  FALLBACK_ICONS,
   getPreferredWallet,
   initWalletDiscovery,
   requestWithTimeout,
 } from '../engine/walletProvider';
+import type { ConnectedSession } from './Modals';
 import { I18N, Lang } from '../i18n';
+
+const ZH_PRESET_LABELS: Record<string, { full: string; short: string }> = {
+  'full-adder': { full: '1 位全加器 (算术运算)', short: '1 位全加器' },
+  'counter-4bit': { full: '4 位同步计数器 (时序逻辑)', short: '4 位计数器' },
+  'mux-alu-2bit': { full: '2 位可编程 ALU (算术逻辑)', short: '2 位 ALU' },
+  'lfsr-4bit': { full: '4 位伪随机发生器 (LFSR)', short: '4 位伪随机' },
+  'threshold-gate': { full: '2/3 多签表决门 (组合逻辑)', short: '2/3 多签门' },
+};
 
 interface CompilerStudioProps {
   lang: Lang;
   theme?: 'light' | 'dark';
+  walletSession?: ConnectedSession | null;
+  onWalletSessionChange?: (next: ConnectedSession | null) => void;
   onLoadIntoScope: (compiled: CompiledCircuit) => void;
   onFeeLoaded?: (feeOkb: string) => void;
   customRpcUrl?: string;
@@ -46,6 +58,8 @@ interface CompilerStudioProps {
 export const CompilerStudio: React.FC<CompilerStudioProps> = ({
   lang,
   theme = 'light',
+  walletSession,
+  onWalletSessionChange,
   onLoadIntoScope,
   onFeeLoaded,
   customRpcUrl,
@@ -122,7 +136,11 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
     const trimmed = targetCpu.trim();
     if (!isValidEvmAddress(trimmed)) {
       setFeeInfo(null);
-      setFeeError('Enter a valid 42-char 0x X Layer processor address.');
+      setFeeError(
+        lang === 'zh'
+          ? '请输入有效的 42 位 0x X Layer 处理器合约地址。'
+          : 'Enter a valid 42-char 0x X Layer processor address.'
+      );
       return;
     }
     const reqId = ++feeReqRef.current;
@@ -167,7 +185,11 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
     if (!compileResult.ok) return;
     const trimmed = targetCpu.trim();
     if (!isValidEvmAddress(trimmed)) {
-      setWalletError('Invalid target X Layer processor contract address.');
+      setWalletError(
+        lang === 'zh'
+          ? '目标 X Layer 处理器合约地址格式无效。'
+          : 'Invalid target X Layer processor contract address.'
+      );
       return;
     }
     setPreflighting(true);
@@ -197,25 +219,35 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
     setWalletError(null);
     setWalletStatus(null);
     if (!isValidEvmAddress(trimmed)) {
-      setWalletError('Invalid target X Layer processor contract address.');
-      return;
-    }
-    const wallet = getPreferredWallet();
-    if (!wallet) {
       setWalletError(
         lang === 'zh'
-          ? '未检测到可用钱包插件。请安装或启用 OKX Wallet / MetaMask 后再广播上链。'
-          : 'No EIP-1193 wallet detected. Install OKX Wallet or MetaMask to broadcast tapeout() on X Layer.'
+          ? '目标 X Layer 处理器合约地址格式无效。'
+          : 'Invalid target X Layer processor contract address.'
       );
       return;
     }
-    const provider = wallet.provider;
+    const fallbackWallet = walletSession?.provider ? null : getPreferredWallet();
+    const provider = walletSession?.provider ?? fallbackWallet?.provider;
+    const activeWalletName = walletSession?.walletName ?? fallbackWallet?.name ?? 'Wallet';
+    const activeWalletIcon =
+      walletSession?.walletIcon ?? fallbackWallet?.icon ?? FALLBACK_ICONS.generic;
+
+    if (!provider) {
+      setWalletError(
+        lang === 'zh'
+          ? '未检测到可用钱包扩展。请安装或启用 OKX Wallet / MetaMask 后再部署上链。'
+          : 'No wallet extension detected. Install OKX Wallet or MetaMask to deploy on X Layer.'
+      );
+      return;
+    }
     try {
       const liveFee = feeInfo ?? (await fetchTapeoutFee(trimmed, undefined, customRpcUrl));
-      const accounts = (await requestWithTimeout(
-        provider.request({ method: 'eth_requestAccounts' })
-      )) as string[];
-      if (!accounts.length) throw new Error('Wallet connection cancelled');
+      const accounts = walletSession?.address
+        ? [walletSession.address]
+        : ((await requestWithTimeout(
+            provider.request({ method: 'eth_requestAccounts' })
+          )) as string[]);
+      if (!accounts.length) throw new Error(lang === 'zh' ? '已取消钱包授权' : 'Wallet connection cancelled');
 
       try {
         await provider.request({
@@ -237,7 +269,20 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
         });
       }
 
-      setWalletStatus(`Sending tapeout() via ${wallet.name} (${liveFee.feeOkb} OKB)...`);
+      onWalletSessionChange?.({
+        walletId: walletSession?.walletId ?? fallbackWallet?.id,
+        walletName: activeWalletName,
+        walletIcon: activeWalletIcon,
+        address: accounts[0],
+        chainHex: XLAYER_CONFIG.chainIdHex,
+        provider,
+      });
+
+      setWalletStatus(
+        lang === 'zh'
+          ? `正在通过 ${activeWalletName} 发起上链广播 (${liveFee.feeOkb} OKB)...`
+          : `Sending tapeout() via ${activeWalletName} (${liveFee.feeOkb} OKB)...`
+      );
       const txHash = (await provider.request({
         method: 'eth_sendTransaction',
         params: [
@@ -249,7 +294,11 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
           },
         ],
       })) as string;
-      setWalletStatus(`Submitted tapeout() on X Layer: ${txHash}`);
+      setWalletStatus(
+        lang === 'zh'
+          ? `已提交至 X Layer 主网，交易哈希：${txHash}`
+          : `Submitted tapeout() on X Layer: ${txHash}`
+      );
     } catch (err) {
       setWalletError(err instanceof Error ? err.message : String(err));
     }
@@ -310,7 +359,9 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
         >
           {SILICON_PRESETS.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.title} ({p.category})
+              {lang === 'zh' && ZH_PRESET_LABELS[p.id]
+                ? ZH_PRESET_LABELS[p.id].full
+                : `${p.title} (${p.category})`}
             </option>
           ))}
         </select>
@@ -323,19 +374,26 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
       >
         <div className="preset-rail">
           {SILICON_PRESETS.map((p) => {
-            const shortTitle = p.title
-              .replace('1-Bit ', '')
-              .replace('Synchronous ', '')
-              .replace('Programmable ', '')
-              .replace(' (LFSR)', '')
-              .replace(' Majority Gate', '');
+            const shortTitle =
+              lang === 'zh' && ZH_PRESET_LABELS[p.id]
+                ? ZH_PRESET_LABELS[p.id].short
+                : p.title
+                    .replace('1-Bit ', '')
+                    .replace('Synchronous ', '')
+                    .replace('Programmable ', '')
+                    .replace(' (LFSR)', '')
+                    .replace(' Majority Gate', '');
             return (
               <button
                 key={p.id}
                 type="button"
                 className={`preset-btn ${presetId === p.id ? 'active' : ''}`}
                 onClick={() => handleSelectPreset(p.id)}
-                title={`${p.title} (${p.category})`}
+                title={
+                  lang === 'zh' && ZH_PRESET_LABELS[p.id]
+                    ? ZH_PRESET_LABELS[p.id].full
+                    : `${p.title} (${p.category})`
+                }
               >
                 <span>{shortTitle}</span>
               </button>
@@ -412,7 +470,17 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
               <Layers size={14} color="var(--signal-hi)" /> {t.compOutputTitle}
             </h2>
             <span className={`badge ${feeInfo ? 'badge-copper' : 'badge-neutral'}`}>
-              {loadingFee ? 'Fee...' : feeInfo ? `TAPEOUT_FEE ${feeInfo.feeOkb} OKB` : 'Fee N/A'}
+              {loadingFee
+                ? lang === 'zh'
+                  ? '读取费用...'
+                  : 'Fee...'
+                : feeInfo
+                ? lang === 'zh'
+                  ? `流片费 ${feeInfo.feeOkb} OKB`
+                  : `TAPEOUT_FEE ${feeInfo.feeOkb} OKB`
+                : lang === 'zh'
+                ? '费用待查'
+                : 'Fee N/A'}
             </span>
           </div>
 
@@ -435,10 +503,10 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
 
                 <div className="stat-strip-4">
                   {[
-                    { k: 'NANDs', v: compileResult.compiled.nandCount },
-                    { k: 'LATCH', v: compileResult.compiled.latchCount },
-                    { k: 'Bytes', v: compileResult.compiled.netlist.length },
-                    { k: 'Transistors', v: compileResult.compiled.transistorsRequired },
+                    { k: lang === 'zh' ? '与非门 (NAND)' : 'NANDs', v: compileResult.compiled.nandCount },
+                    { k: lang === 'zh' ? '锁存器 (LATCH)' : 'LATCH', v: compileResult.compiled.latchCount },
+                    { k: lang === 'zh' ? '网表字节' : 'Bytes', v: compileResult.compiled.netlist.length },
+                    { k: lang === 'zh' ? '晶体管数' : 'Transistors', v: compileResult.compiled.transistorsRequired },
                   ].map((m) => (
                     <div key={m.k} className="stat-cell">
                       <span className="stat-k">{m.k}</span>
@@ -451,7 +519,9 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
                   <div className="alert alert-ok" style={{ padding: '6px 10px' }}>
                     <CheckCircle2 size={13} style={{ flexShrink: 0, marginTop: '1px' }} />
                     <span>
-                      Dead-Gate Optimizer pruned -{compileResult.compiled.prunedGates} unused gate(s).
+                      {lang === 'zh'
+                        ? `死门剪枝优化器已自动剔除 ${compileResult.compiled.prunedGates} 个冗余逻辑门。`
+                        : `Dead-Gate Optimizer pruned -${compileResult.compiled.prunedGates} unused gate(s).`}
                     </span>
                   </div>
                 )}
@@ -570,7 +640,9 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
               </>
             ) : (
               <div className="alert alert-copper">
-                Fix syntax on the left to synthesize live TAP-02 silicon.
+                {lang === 'zh'
+                  ? '请修正左侧表达式语法，即可实时综合 TAP-02 芯片网表。'
+                  : 'Fix syntax on the left to synthesize live TAP-02 silicon.'}
               </div>
             )}
           </div>

@@ -141,8 +141,8 @@ export const ProtocolSpecSdk: React.FC<ProtocolSpecSdkProps> = ({ lang, seal, on
           <h3>{lang === 'zh' ? '纯链上容器校验' : 'Browser-Native Container Audit'}</h3>
           <p>
             {lang === 'zh'
-              ? '直接从 ERC-6551 芯片容器拼接分片文件，并调用浏览器 WebCrypto 计算 SHA-256 逐字节验真。'
-              : 'Streams chunked files directly from ERC-6551 chip containers and verifies SHA-256 via WebCrypto.'}
+              ? '直接从 ERC-6551 芯片容器拼接分片文件，并在浏览器本地完成原生 SHA-256 逐字节验真。'
+              : 'Streams chunked files directly from ERC-6551 chip containers and verifies native browser SHA-256 digests.'}
           </p>
         </div>
       </div>

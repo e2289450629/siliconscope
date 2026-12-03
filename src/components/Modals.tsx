@@ -20,6 +20,7 @@ import {
 import { XLAYER_CONFIG } from '../engine/xlayerRpc';
 import {
   DetectedWallet,
+  Eip1193Provider,
   FALLBACK_ICONS,
   getAvailableWallets,
   initWalletDiscovery,
@@ -28,10 +29,12 @@ import {
 import { Lang } from '../i18n';
 
 export interface ConnectedSession {
+  walletId?: string;
   walletName: string;
   walletIcon: string;
   address: string;
   chainHex: string;
+  provider?: Eip1193Provider;
 }
 
 interface XLayerWalletModalProps {
@@ -112,10 +115,12 @@ export const XLayerWalletModal: React.FC<XLayerWalletModalProps> = ({
 
       if (seq !== attemptSeqRef.current) return;
       onSessionChange({
+        walletId: target.id,
         walletName: target.name,
         walletIcon: target.icon ?? FALLBACK_ICONS.generic,
         address: addr,
         chainHex: chain,
+        provider: target.provider,
       });
     } catch (err) {
       if (seq !== attemptSeqRef.current) return;
