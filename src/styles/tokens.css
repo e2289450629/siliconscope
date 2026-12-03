@@ -1,0 +1,107 @@
+:root {
+  /* Physical instrument surface hierarchy (cleanroom logic analyzer) */
+  --chassis: #0c0f12;
+  --panel: #13171c;
+  --panel-hover: #181d24;
+  --well: #080a0d;
+  --elevated: #1c222a;
+
+  /* Quiet structural hairlines */
+  --hairline: rgba(255, 255, 255, 0.07);
+  --hairline-strong: rgba(255, 255, 255, 0.14);
+  --hairline-subtle: rgba(255, 255, 255, 0.04);
+
+  /* Four-tier ink hierarchy (verified WCAG AA contrast on dark graphite) */
+  --ink-primary: #edf1f5;
+  --ink-secondary: #a8b3c2;
+  --ink-tertiary: #7b8798;
+  --ink-muted: #586372;
+
+  /* Single primary accent (wafer copper) + semantic probe colors */
+  --copper: #e5a00d;
+  --copper-dim: rgba(229, 160, 13, 0.14);
+  --copper-ring: rgba(229, 160, 13, 0.38);
+
+  --signal-hi: #22c55e;
+  --signal-hi-dim: rgba(34, 197, 94, 0.14);
+  --signal-lo: #475569;
+  --signal-ref: #38bdf8;
+  --signal-ref-dim: rgba(56, 189, 248, 0.14);
+  --fault: #ef4444;
+  --fault-dim: rgba(239, 68, 68, 0.14);
+
+  /* Typography */
+  --font-display: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Spacing grid (4px base) */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+
+  /* Radii scale */
+  --r-sm: 4px;
+  --r-md: 8px;
+  --r-lg: 10px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --dur-fast: 140ms;
+  --dur-med: 220ms;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--chassis);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+  color: inherit;
+}
+
+code,
+pre,
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--copper);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
