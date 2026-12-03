@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import { DecodedNetlist, NetlistElement } from '../engine/tap02';
 
 interface SchematicCanvasProps {
@@ -10,6 +11,8 @@ interface SchematicCanvasProps {
   outputNames?: string[];
   drillLabel?: string;
   compact?: boolean;
+  expandedWide?: boolean;
+  onToggleWide?: () => void;
   onToggleInput?: (inputIndex: number) => void;
   onInspectRef?: (cpuAddress: string, circuitId: bigint) => void;
 }
@@ -30,8 +33,8 @@ interface PositionedNode {
 }
 
 const MAX_RENDER_ELEMENTS = 48;
-const NODE_W = 114;
-const NODE_H = 36;
+const NODE_W = 124;
+const NODE_H = 42;
 
 export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   decoded,
@@ -42,29 +45,13 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   outputNames,
   drillLabel = 'REF:',
   compact = false,
+  expandedWide = false,
+  onToggleWide,
   onToggleInput,
   onInspectRef,
 }) => {
   const isLight = theme === 'light';
   const [selectedSignal, setSelectedSignal] = useState<number | null>(null);
-  // 'fit' fits the entire circuit symmetrically into the viewport; 'manual' uses explicit zoom %
-  const [zoomMode, setZoomMode] = useState<'fit' | 'manual'>('fit');
-  const [zoom, setZoom] = useState<number>(1);
-  const [panning, setPanning] = useState(false);
-
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const panOriginRef = useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
-
-  // Reset probe selection & fit mode whenever a different circuit loads
-  useEffect(() => {
-    setSelectedSignal(null);
-    setZoomMode('fit');
-    setZoom(1);
-    if (scrollRef.current) {
-      scrollRef.current.scrollLeft = 0;
-      scrollRef.current.scrollTop = 0;
-    }
-  }, [decoded]);
 
   const graph = useMemo(() => {
     const truncated = decoded.elements.length > MAX_RENDER_ELEMENTS;
@@ -230,10 +217,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       byLayer.set(n.layer, arr);
     }
 
-    const colGap = 144;
-    const rowGap = 48;
+    const colGap = 158;
+    const rowGap = 54;
     const padX = 20;
-    const headerH = 24;
+    const headerH = 26;
     const padY = 16;
 
     const sortedLayers = Array.from(byLayer.keys()).sort((a, b) => a - b);
@@ -244,8 +231,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     }
 
     const naturalW = padX * 2 + Math.max(0, sortedLayers.length - 1) * colGap + NODE_W;
-    const width = Math.max(480, naturalW);
-    // Center columns horizontally when the circuit has only 2-3 stages (e.g., My4004 #1 REF wrapper)
+    const width = Math.max(500, naturalW);
     const startX = padX + Math.max(0, (width - naturalW) / 2);
 
     const contentH = maxRows * rowGap;
@@ -298,10 +284,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         const pinOffset =
           n.inSignals.length === 2
             ? i === 0
-              ? -7
-              : 7
+              ? -8
+              : 8
             : n.inSignals.length > 2
-            ? (i - (n.inSignals.length - 1) / 2) * 4.5
+            ? (i - (n.inSignals.length - 1) / 2) * 5
             : 0;
         edges.push({
           key: `${src.id}->${n.id}:${s}:${i}`,
@@ -315,25 +301,50 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       }
     }
 
-    const height = Math.max(compact ? 165 : 210, headerH + padY * 2 + contentH);
+    const height = Math.max(compact ? 185 : 230, headerH + padY * 2 + contentH);
+    const isDenseGraph = columns.length > 5 || maxRows > 6;
 
-    return { nodes, edges, columns, width, height, truncated, maxRows };
+    return { nodes, edges, columns, width, height, truncated, maxRows, isDenseGraph };
   }, [decoded, inputNames, outputNames, compact]);
+
+  // Smart default: small circuits fit symmetrically; dense multi-stage circuits (like 208G TapeGate or 9-stage Full Adder)
+  // open at crisp 100% 1:1 readable scale with smooth drag-to-pan so labels are NEVER crushed into tiny ants!
+  const [zoomMode, setZoomMode] = useState<'fit' | 'manual'>(() =>
+    graph.isDenseGraph ? 'manual' : 'fit'
+  );
+  const [zoom, setZoom] = useState<number>(() => (compact && graph.isDenseGraph ? 0.88 : 1));
+  const [panning, setPanning] = useState(false);
+
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const panOriginRef = useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
+
+  useEffect(() => {
+    setSelectedSignal(null);
+    if (graph.isDenseGraph) {
+      setZoomMode('manual');
+      setZoom(compact ? 0.88 : 1);
+    } else {
+      setZoomMode('fit');
+      setZoom(1);
+    }
+    if (scrollRef.current) {
+      scrollRef.current.scrollLeft = 0;
+      scrollRef.current.scrollTop = 0;
+    }
+  }, [decoded, graph.isDenseGraph, compact]);
 
   const selectedNode = useMemo(() => {
     if (selectedSignal === null) return null;
     return graph.nodes.find((n) => n.signal === selectedSignal) ?? null;
   }, [graph.nodes, selectedSignal]);
 
-  // In 'fit' mode, always fit the full die cleanly inside the viewport (even for large 48-gate views);
-  // clicking '+' or '-' switches to 'manual' with flexShrink: 0 and mouse drag-to-pan!
   const useResponsiveFit = zoomMode === 'fit';
   const effectiveZoom = zoomMode === 'fit' ? 1 : zoom;
   const scaledW = Math.round(graph.width * effectiveZoom);
   const scaledH = Math.round(graph.height * effectiveZoom);
 
-  // Cap max render width for tiny 2-stage circuits so nodes stay crisp rather than oversized
-  const fitMaxW = graph.columns.length <= 3 ? Math.min(graph.width + 60, 560) : Math.max(graph.width + 40, 1180);
+  const fitMaxW =
+    graph.columns.length <= 3 ? Math.min(graph.width + 60, 580) : Math.max(graph.width + 40, 1240);
 
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('[role="button"]')) return;
@@ -362,13 +373,19 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     panOriginRef.current = null;
   };
 
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (!e.ctrlKey && !e.altKey) return;
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.12 : -0.12;
+    setZoomMode('manual');
+    setZoom((z) => Math.min(1.8, Math.max(0.45, Number((z + delta).toFixed(2)))));
+  };
+
   const handleNodeActivate = (n: PositionedNode) => {
-    // Direct toggle when clicking a live user INPUT pin!
     if (n.kind === 'INPUT' && n.inputIndex !== undefined && onToggleInput) {
       onToggleInput(n.inputIndex);
       return;
     }
-    // Direct drill-in when clicking a REF subcircuit chip!
     if (n.kind === 'REF' && n.element?.op === 'REF' && onInspectRef) {
       onInspectRef(n.element.cpu, n.element.id);
       return;
@@ -377,8 +394,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   };
 
   return (
-    <div className="schematic-stage" style={compact ? { minHeight: '200px' } : undefined}>
-      {/* Compact Die Legend & Zoom / Fit Controls */}
+    <div className="schematic-stage" style={compact ? { minHeight: '220px' } : undefined}>
+      {/* Die Legend + Readable 100% / Fit / Wide Controls */}
       <div className="schematic-toolbar">
         <div className="legend-row">
           <span className="legend-item">
@@ -401,50 +418,99 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           )}
           {graph.truncated && (
             <span className="badge badge-copper">
-              {MAX_RENDER_ELEMENTS}/{decoded.elements.length} gates
+              {MAX_RENDER_ELEMENTS}/{decoded.elements.length} {lang === 'zh' ? '门预览' : 'gates'}
+            </span>
+          )}
+          {zoomMode === 'manual' && graph.isDenseGraph && (
+            <span style={{ color: 'var(--ink-secondary)', fontWeight: 600 }}>
+              {lang === 'zh' ? '按住空白处拖拽平移' : 'Drag canvas to pan'}
             </span>
           )}
         </div>
 
-        <div className="zoom-group" role="group" aria-label="Schematic zoom">
-          <button
-            type="button"
-            className="zoom-btn"
-            onClick={() => {
-              setZoomMode('manual');
-              setZoom((z) => Math.max(0.55, Number((z - 0.15).toFixed(2))));
-            }}
-            aria-label="Zoom out"
-          >
-            -
-          </button>
-          <button
-            type="button"
-            className="zoom-btn tabular"
-            style={zoomMode === 'fit' ? { color: 'var(--copper-bright)' } : undefined}
-            onClick={() => {
-              setZoomMode('fit');
-              setZoom(1);
-            }}
-            aria-label="Fit schematic to viewport"
-          >
-            {zoomMode === 'fit' ? 'Fit' : `${Math.round(zoom * 100)}%`}
-          </button>
-          <button
-            type="button"
-            className="zoom-btn"
-            onClick={() => {
-              setZoomMode('manual');
-              setZoom((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))));
-            }}
-            aria-label="Zoom in"
-          >
-            +
-          </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+          <div className="zoom-group" role="group" aria-label="Schematic zoom">
+            <button
+              type="button"
+              className="zoom-btn"
+              onClick={() => {
+                setZoomMode('manual');
+                setZoom((z) => Math.max(0.45, Number((z - 0.15).toFixed(2))));
+              }}
+              aria-label="Zoom out"
+            >
+              -
+            </button>
+            <button
+              type="button"
+              className="zoom-btn tabular"
+              style={
+                zoomMode === 'manual' && Math.abs(zoom - 1) < 0.05
+                  ? { color: 'var(--accent-ink)', fontWeight: 700, background: 'var(--bg-tint-primary)' }
+                  : undefined
+              }
+              onClick={() => {
+                setZoomMode('manual');
+                setZoom(1);
+              }}
+              title="1:1 Crisp 100% Scale"
+            >
+              {zoomMode === 'manual' ? `${Math.round(zoom * 100)}%` : '100%'}
+            </button>
+            <button
+              type="button"
+              className="zoom-btn"
+              onClick={() => {
+                setZoomMode('manual');
+                setZoom((z) => Math.min(1.8, Number((z + 0.15).toFixed(2))));
+              }}
+              aria-label="Zoom in"
+            >
+              +
+            </button>
+            <button
+              type="button"
+              className="zoom-btn"
+              style={
+                zoomMode === 'fit'
+                  ? { color: 'var(--copper)', fontWeight: 700, background: 'var(--bg-tint-copper)' }
+                  : undefined
+              }
+              onClick={() => {
+                setZoomMode('fit');
+                setZoom(1);
+              }}
+              title={lang === 'zh' ? '缩放到全景鸟瞰' : 'Bird-eye Fit Overview'}
+            >
+              {lang === 'zh' ? '全景' : 'Fit'}
+            </button>
+          </div>
+
+          {onToggleWide && (
+            <button
+              type="button"
+              className="zoom-btn"
+              style={{
+                border: '1px solid var(--border)',
+                background: expandedWide ? 'var(--bg-tint-primary)' : 'var(--bg-surface)',
+                color: expandedWide ? 'var(--accent-ink)' : 'var(--ink-secondary)',
+                fontWeight: 600,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                height: '22px',
+                padding: '0 7px',
+              }}
+              onClick={onToggleWide}
+            >
+              {expandedWide ? <Minimize2 size={11} /> : <Maximize2 size={11} />}
+              <span>{expandedWide ? (lang === 'zh' ? '并排视图' : 'Split') : lang === 'zh' ? '宽屏展开' : 'Wide'}</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Interactive SVG Die Canvas (supports Drag-to-Pan when zoomed) */}
+      {/* Interactive SVG Die Canvas */}
       <div
         ref={scrollRef}
         className="schematic-canvas-scroll"
@@ -452,10 +518,11 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         onMouseMove={handleMouseMove}
         onMouseUp={endPan}
         onMouseLeave={endPan}
+        onWheel={handleWheel}
         style={{
           ...(compact
-            ? { height: '215px', minHeight: '185px', padding: '6px' }
-            : { maxHeight: '465px' }),
+            ? { height: '275px', minHeight: '240px', padding: '8px' }
+            : { maxHeight: expandedWide ? '540px' : '480px' }),
           cursor: panning ? 'grabbing' : zoomMode === 'manual' ? 'grab' : 'default',
           userSelect: panning ? 'none' : undefined,
         }}
@@ -467,10 +534,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           preserveAspectRatio="xMidYMid meet"
           style={{
             display: 'block',
-            margin: compact ? 'auto' : '8px auto auto',
+            margin: useResponsiveFit ? (compact ? 'auto' : '8px auto auto') : '0',
             flexShrink: useResponsiveFit ? 1 : 0,
             maxWidth: useResponsiveFit ? `${fitMaxW}px` : 'none',
-            maxHeight: useResponsiveFit ? (compact ? '100%' : '445px') : undefined,
+            maxHeight: useResponsiveFit ? (compact ? '100%' : '450px') : undefined,
           }}
           role="img"
           aria-label="TAP-02 silicon gate-level schematic diagram"
@@ -480,22 +547,22 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
             <g key={col.colIdx}>
               <text
                 x={col.x + NODE_W / 2}
-                y={15}
+                y={16}
                 textAnchor="middle"
-                fill={isLight ? '#64748b' : '#526074'}
-                fontSize="9"
+                fill={isLight ? '#475569' : '#7d8ba0'}
+                fontSize="10"
                 fontFamily="IBM Plex Mono, monospace"
-                fontWeight="600"
-                letterSpacing="0.08em"
+                fontWeight="700"
+                letterSpacing="0.06em"
               >
                 {col.title}
               </text>
               <line
                 x1={col.x + NODE_W / 2}
-                y1={21}
+                y1={22}
                 x2={col.x + NODE_W / 2}
                 y2={graph.height - 8}
-                stroke={isLight ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.025)'}
+                stroke={isLight ? 'rgba(15,23,42,0.07)' : 'rgba(255,255,255,0.03)'}
                 strokeDasharray="2 4"
               />
             </g>
@@ -523,11 +590,11 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                 ? '#d97706'
                 : '#f0a500'
               : isLight
-              ? '#cbd5e1'
-              : '#2b3646';
-            const dx = Math.max(24, Math.abs(e.toX - e.fromX) * 0.48);
+              ? '#94a3b8'
+              : '#334155';
+            const dx = Math.max(26, Math.abs(e.toX - e.fromX) * 0.48);
             const d = e.isFeedback
-              ? `M ${e.fromX} ${e.fromY} C ${e.fromX + 36} ${e.fromY - 42}, ${e.toX - 36} ${e.toY - 42}, ${e.toX} ${e.toY}`
+              ? `M ${e.fromX} ${e.fromY} C ${e.fromX + 36} ${e.fromY - 44}, ${e.toX - 36} ${e.toY - 44}, ${e.toX} ${e.toY}`
               : `M ${e.fromX} ${e.fromY} C ${e.fromX + dx} ${e.fromY}, ${e.toX - dx} ${e.toY}, ${e.toX} ${e.toY}`;
             return (
               <g key={e.key} opacity={dimmed ? 0.18 : 1}>
@@ -544,7 +611,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                         ? 'rgba(217,119,6,0.18)'
                         : 'rgba(240,165,0,0.22)'
                     }
-                    strokeWidth={highlighted ? 5.5 : 4.2}
+                    strokeWidth={highlighted ? 5.8 : 4.5}
                     strokeLinecap="round"
                   />
                 )}
@@ -552,7 +619,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                   d={d}
                   fill="none"
                   stroke={stroke}
-                  strokeWidth={highlighted ? 2.4 : val ? 1.9 : 1.25}
+                  strokeWidth={highlighted ? 2.5 : val ? 2.1 : 1.4}
                   strokeDasharray={e.isFeedback ? '4 3' : undefined}
                   strokeLinecap="round"
                 />
@@ -561,7 +628,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                     d={d}
                     fill="none"
                     stroke={isLight ? '#fef3c7' : '#ffe599'}
-                    strokeWidth={1.55}
+                    strokeWidth={1.6}
                     strokeLinecap="round"
                     className="wire-pulse"
                     opacity={isLight ? 0.95 : 0.85}
@@ -579,12 +646,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
             const isInteractiveInput = n.kind === 'INPUT' && n.inputIndex !== undefined && !!onToggleInput;
             const isDrillableRef = n.kind === 'REF' && n.element?.op === 'REF' && !!onInspectRef;
 
-            let border = val ? (isLight ? '#d97706' : '#f0a500') : isLight ? '#cbd5e1' : 'rgba(255,255,255,0.13)';
+            let border = val ? (isLight ? '#d97706' : '#f0a500') : isLight ? '#94a3b8' : 'rgba(255,255,255,0.18)';
             let fill = isLight ? '#ffffff' : '#0e1218';
-            let accentBar = val ? (isLight ? '#d97706' : '#f0a500') : isLight ? '#94a3b8' : '#334155';
+            let accentBar = val ? (isLight ? '#d97706' : '#f0a500') : isLight ? '#64748b' : '#475569';
 
             if (n.kind === 'LATCH') {
-              border = val ? (isLight ? '#059669' : '#10b981') : isLight ? '#6ee7b7' : 'rgba(16,185,129,0.42)';
+              border = val ? (isLight ? '#059669' : '#10b981') : isLight ? '#34d399' : 'rgba(16,185,129,0.45)';
               fill = isLight ? (val ? '#ecfdf5' : '#f8fafc') : val ? '#0c1c16' : '#0b1411';
               accentBar = isLight ? '#059669' : '#10b981';
             } else if (n.kind === 'REF') {
@@ -592,9 +659,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
               fill = isLight ? '#f0f9ff' : '#0b1721';
               accentBar = isLight ? '#0284c7' : '#38bdf8';
             } else if (n.kind === 'OUTPUT') {
-              border = val ? (isLight ? '#059669' : '#10b981') : isLight ? '#cbd5e1' : 'rgba(255,255,255,0.18)';
+              border = val ? (isLight ? '#059669' : '#10b981') : isLight ? '#94a3b8' : 'rgba(255,255,255,0.22)';
               fill = isLight ? (val ? '#ecfdf5' : '#ffffff') : val ? '#0c2017' : '#0e1218';
-              accentBar = val ? (isLight ? '#059669' : '#10b981') : isLight ? '#94a3b8' : '#334155';
+              accentBar = val ? (isLight ? '#059669' : '#10b981') : isLight ? '#64748b' : '#475569';
             } else if (n.kind === 'INPUT') {
               fill = isLight ? (val ? '#fffbeb' : '#ffffff') : val ? '#1c1507' : '#0e1218';
             } else if (isLight && val) {
@@ -603,16 +670,16 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
             if (isSelected) border = isLight ? '#1d3b58' : '#ffffff';
 
-            const labelFill = isLight ? '#0f172a' : '#eef2f6';
+            const labelFill = isLight ? '#0f172a' : '#f1f5f9';
             const subFill = isDrillableRef
               ? isLight
-                ? '#0284c7'
+                ? '#0369a1'
                 : '#38bdf8'
               : isLight
-              ? '#64748b'
-              : '#7e8da3';
-            const pillOffBg = isLight ? '#f1f5f9' : '#161d27';
-            const pillOffInk = isLight ? '#64748b' : '#7a879a';
+              ? '#334155'
+              : '#94a3b8';
+            const pillOffBg = isLight ? '#e2e8f0' : '#1e293b';
+            const pillOffInk = isLight ? '#334155' : '#94a3b8';
             const pillOnBg =
               n.kind === 'OUTPUT' || n.kind === 'LATCH'
                 ? isLight
@@ -654,7 +721,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                       : `Click to toggle ${n.label} (0/1)`
                     : isDrillableRef
                     ? lang === 'zh'
-                      ? `点击进入内部子芯片 ${n.label}`
+                      ? `点击进入内部子电路 ${n.label}`
                       : `Click to inspect inner subcircuit ${n.label}`
                     : `${n.label} (${n.sublabel}) = ${val}`}
                 </title>
@@ -664,30 +731,30 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                   <circle
                     cx={0}
                     cy={NODE_H / 2}
-                    r={2.6}
-                    fill={(signals[n.inSignals[0]] ?? 0) ? (isLight ? '#d97706' : '#f0a500') : isLight ? '#94a3b8' : '#475569'}
+                    r={2.8}
+                    fill={(signals[n.inSignals[0]] ?? 0) ? (isLight ? '#d97706' : '#f0a500') : isLight ? '#64748b' : '#475569'}
                   />
                 )}
                 {n.inSignals.length >= 2 && (
                   <>
                     <circle
                       cx={0}
-                      cy={NODE_H / 2 - 7}
-                      r={2.5}
-                      fill={(signals[n.inSignals[0]] ?? 0) ? (isLight ? '#d97706' : '#f0a500') : isLight ? '#94a3b8' : '#475569'}
+                      cy={NODE_H / 2 - 8}
+                      r={2.8}
+                      fill={(signals[n.inSignals[0]] ?? 0) ? (isLight ? '#d97706' : '#f0a500') : isLight ? '#64748b' : '#475569'}
                     />
                     <circle
                       cx={0}
-                      cy={NODE_H / 2 + 7}
-                      r={2.5}
-                      fill={(signals[n.inSignals[1]] ?? 0) ? (isLight ? '#d97706' : '#f0a500') : isLight ? '#94a3b8' : '#475569'}
+                      cy={NODE_H / 2 + 8}
+                      r={2.8}
+                      fill={(signals[n.inSignals[1]] ?? 0) ? (isLight ? '#d97706' : '#f0a500') : isLight ? '#64748b' : '#475569'}
                     />
                   </>
                 )}
 
                 {/* Right Output Solder Pad */}
                 {n.kind !== 'OUTPUT' && (
-                  <circle cx={NODE_W} cy={NODE_H / 2} r={2.8} fill={val ? accentBar : isLight ? '#94a3b8' : '#475569'} />
+                  <circle cx={NODE_W} cy={NODE_H / 2} r={3} fill={val ? accentBar : isLight ? '#64748b' : '#475569'} />
                 )}
 
                 {/* Main IC Die Package Body */}
@@ -697,54 +764,55 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                   rx={5}
                   fill={fill}
                   stroke={border}
-                  strokeWidth={isSelected ? 1.9 : isDrillableRef ? 1.4 : 1.2}
+                  strokeWidth={isSelected ? 2.1 : isDrillableRef ? 1.5 : 1.3}
                 />
 
                 {/* Pin-1 dot / Clock triangle indicator */}
                 {n.kind === 'LATCH' ? (
-                  <polygon points="4,24 9.5,27.5 4,31" fill="none" stroke={accentBar} strokeWidth="1.15" />
+                  <polygon points="4,26 10,30 4,34" fill="none" stroke={accentBar} strokeWidth="1.25" />
                 ) : (
-                  <circle cx={8.5} cy={11.5} r={2} fill={accentBar} opacity={val || isDrillableRef ? 1 : 0.45} />
+                  <circle cx={9} cy={13} r={2.3} fill={accentBar} opacity={val || isDrillableRef ? 1 : 0.55} />
                 )}
 
-                {/* Gate Label */}
+                {/* Gate Label (Crisp 11.2px Bold) */}
                 <text
-                  x={15}
-                  y={14.5}
+                  x={16}
+                  y={16.5}
                   fill={labelFill}
-                  fontSize="10.2"
+                  fontSize="11.2"
                   fontFamily="IBM Plex Mono, monospace"
-                  fontWeight="600"
+                  fontWeight="700"
                 >
-                  {n.label.length > 10 ? `${n.label.slice(0, 9)}…` : n.label}
+                  {n.label.length > 11 ? `${n.label.slice(0, 10)}..` : n.label}
                 </text>
 
-                {/* Sublabel / Drill cue */}
+                {/* Sublabel / Signal Equation (High-contrast 10px) */}
                 <text
-                  x={n.kind === 'LATCH' ? 13 : 8.5}
-                  y={28}
+                  x={n.kind === 'LATCH' ? 14 : 9}
+                  y={31.5}
                   fill={subFill}
-                  fontSize="8.8"
+                  fontSize="10"
                   fontFamily="IBM Plex Mono, monospace"
+                  fontWeight="500"
                 >
                   {isDrillableRef
                     ? lang === 'zh'
-                      ? '点击透视内部 ↗'
+                      ? '点击钻入子电路 ↗'
                       : 'Inspect inner ↗'
-                    : n.sublabel.length > 14
-                    ? `${n.sublabel.slice(0, 13)}…`
+                    : n.sublabel.length > 15
+                    ? `${n.sublabel.slice(0, 14)}..`
                     : n.sublabel}
                 </text>
 
                 {/* Live Bit Value Pill */}
-                <g transform={`translate(${NODE_W - 21}, 9)`}>
-                  <rect width={16} height={18} rx={3} fill={val ? pillOnBg : pillOffBg} />
+                <g transform={`translate(${NODE_W - 23}, 10)`}>
+                  <rect width={18} height={21} rx={3.5} fill={val ? pillOnBg : pillOffBg} />
                   <text
-                    x={8}
-                    y={12.5}
+                    x={9}
+                    y={14.5}
                     textAnchor="middle"
                     fill={val ? pillOnInk : pillOffInk}
-                    fontSize="10.2"
+                    fontSize="11"
                     fontFamily="IBM Plex Mono, monospace"
                     fontWeight="700"
                   >
@@ -777,22 +845,18 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                 <button
                   type="button"
                   className="zoom-btn"
-                  style={{ border: '1px solid var(--hairline)', padding: '1px 6px' }}
+                  style={{ border: '1px solid var(--border)', padding: '1px 6px' }}
                   onClick={() => setSelectedSignal(null)}
                 >
                   Clear
                 </button>
               </>
             ) : (
-              <span style={{ color: 'var(--ink-tertiary)' }}>
-                {decoded.localNandCount} NAND · {decoded.localLatchCount} LATCH · {decoded.localRefCount} REF ·{' '}
+              <span style={{ color: 'var(--ink-secondary)' }}>
+                {decoded.localNandCount} NAND / {decoded.localLatchCount} LATCH / {decoded.localRefCount} REF -{' '}
                 {lang === 'zh'
-                  ? onToggleInput && decoded.nIn > 0
-                    ? '点输入引脚可直接拨开关，点门芯片高亮信号线'
-                    : '点击门芯片高亮信号线，点击蓝色 REF 透视内部'
-                  : onToggleInput && decoded.nIn > 0
-                  ? 'Click INPUT pins to flip 0/1 · Click gates to isolate net'
-                  : 'Click gates to isolate net · Click cyan REF to drill in'}
+                  ? '点输入引脚拨 0/1，按住画布拖拽漫游，Ctrl+滚轮无级缩放'
+                  : 'Click INPUT pins to flip 0/1, drag canvas to pan, Ctrl+Scroll to zoom'}
               </span>
             )}
           </div>
@@ -810,7 +874,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                 >
                   <span>#{dep.id.toString()}</span>
                   <span style={{ color: 'var(--signal-ref)' }}>
-                    {dep.nIns}→{dep.nOuts}
+                    {dep.nIns}-&gt;{dep.nOuts}
                   </span>
                 </button>
               ))}

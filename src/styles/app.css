@@ -923,6 +923,10 @@
   align-items: start;
 }
 
+.lab-split.wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .ide-split-clean {
   display: grid;
   grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);

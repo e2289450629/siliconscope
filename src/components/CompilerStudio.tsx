@@ -69,6 +69,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
 
   const [walletStatus, setWalletStatus] = useState<string | null>(null);
   const [walletError, setWalletError] = useState<string | null>(null);
+  const [widePreview, setWidePreview] = useState(false);
   const feeReqRef = useRef(0);
   const gutterRef = useRef<HTMLDivElement | null>(null);
 
@@ -359,7 +360,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
       </div>
 
       {/* Dual-Pane SiliconHDL IDE + Real-Time Synthesized Silicon Preview & X Layer TapeOut */}
-      <div className="ide-split-clean">
+      <div className={`ide-split-clean ${widePreview ? 'wide' : ''}`} style={widePreview ? { gridTemplateColumns: 'minmax(0, 1fr)' } : undefined}>
         {/* Left: Embedded Dark Code Editor inside Cleanroom Card */}
         <section className="surface-card">
           <div className="surface-head">
@@ -422,7 +423,9 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
                     theme={theme}
                     inputNames={compileResult.compiled.inputNames}
                     outputNames={compileResult.compiled.outputNames}
-                    compact
+                    compact={!widePreview}
+                    expandedWide={widePreview}
+                    onToggleWide={() => setWidePreview((w) => !w)}
                   />
                 </div>
 

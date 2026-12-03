@@ -124,6 +124,7 @@ export function App() {
   const [liveClock, setLiveClock] = useState(false);
   const [showWalletModal, setShowWalletModal] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
+  const [wideSchematic, setWideSchematic] = useState(false);
   const [parentTrail, setParentTrail] = useState<
     Array<{ title: string; cpuAddress: string; circuitId: bigint }>
   >([]);
@@ -202,6 +203,7 @@ export function App() {
         : new Array<number>(model.nIn).fill(0);
     const initSt = new Array<number>(model.nState).fill(0);
     setActive(model);
+    setWideSchematic(model.gateCount > 16 || model.nIn > 8);
     setInputs(initIn);
     setLatchState(initSt);
     setLastCert(null);
@@ -725,8 +727,8 @@ export function App() {
                     </div>
                   </div>
 
-                  {/* Side-by-Side Live Gate Blueprint & Tactile Logic Analyzer */}
-                  <div className="lab-split">
+                  {/* Side-by-Side (or Full-Width Expanded) Live Gate Blueprint & Tactile Logic Analyzer */}
+                  <div className={`lab-split ${wideSchematic ? 'wide' : ''}`}>
                     <section className="surface-card">
                       <SchematicCanvas
                         decoded={decoded}
@@ -736,6 +738,8 @@ export function App() {
                         inputNames={active.inputNames}
                         outputNames={active.outputNames}
                         drillLabel={t.drillRef}
+                        expandedWide={wideSchematic}
+                        onToggleWide={() => setWideSchematic((w) => !w)}
                         onToggleInput={handleToggleInput}
                         onInspectRef={(cpuAddress, circuitId) => {
                           if (active.onchainBundle) {
