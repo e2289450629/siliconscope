@@ -8,6 +8,7 @@ interface EquivalencePanelProps {
   lang: Lang;
   bundle: OnchainCircuitBundle | null;
   triggerSeq?: number;
+  expanded?: boolean;
   onVerified?: (cert: EquivalenceCertificate) => void;
 }
 
@@ -15,6 +16,7 @@ export const EquivalencePanel: React.FC<EquivalencePanelProps> = ({
   lang,
   bundle,
   triggerSeq = 0,
+  expanded = false,
   onVerified,
 }) => {
   const t = I18N[lang];
@@ -76,11 +78,7 @@ export const EquivalencePanel: React.FC<EquivalencePanelProps> = ({
   };
 
   if (!bundle) {
-    return (
-      <div style={{ fontSize: '12px', color: 'var(--ink-tertiary)', paddingTop: '4px' }}>
-        {t.verifyNeedChain}
-      </div>
-    );
+    return <div className="alert alert-cobalt">{t.verifyNeedChain}</div>;
   }
 
   return (
@@ -88,18 +86,18 @@ export const EquivalencePanel: React.FC<EquivalencePanelProps> = ({
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: '8px',
-        paddingTop: '10px',
-        borderTop: '1px solid var(--hairline)',
+        gap: '9px',
+        paddingTop: expanded ? 0 : '10px',
+        borderTop: expanded ? 'none' : '1px solid var(--border)',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-        <span className="field-label">{t.verifyTitle}</span>
+        <span className="rack-label">{t.verifyTitle}</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <select
             aria-label="Vector count"
             className="select-input"
-            style={{ height: '30px', width: '68px', fontSize: '12px' }}
+            style={{ height: '28px', width: '62px', fontSize: '11.5px', padding: '0 6px' }}
             value={sampleCount}
             onChange={(e) => setSampleCount(Number(e.target.value))}
             disabled={running}
@@ -109,41 +107,72 @@ export const EquivalencePanel: React.FC<EquivalencePanelProps> = ({
             <option value={12}>12×</option>
           </select>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleRun()} disabled={running}>
-            {running ? <Loader2 size={13} className="spin" /> : <ShieldCheck size={13} />}
+            {running ? <Loader2 size={12} className="spin" /> : <ShieldCheck size={12} />}
             {running && progress ? `${t.verifyingBtn} ${progress.done}/${progress.total}` : t.verifyBtn}
           </button>
           {cert && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={handleDownload}>
-              <Download size={13} /> {t.exportCert}
+              <Download size={12} /> {t.exportCert}
             </button>
           )}
         </div>
       </div>
 
       {error && (
-        <div className="alert alert-fault" style={{ fontSize: '12px' }}>
-          <XCircle size={15} style={{ flexShrink: 0, marginTop: '1px' }} />
+        <div className="alert alert-fault">
+          <XCircle size={14} style={{ flexShrink: 0, marginTop: '1px' }} />
           <span>{error}</span>
         </div>
       )}
 
       {cert && (
-        <div className={`alert ${cert.allMatched ? 'alert-ok' : 'alert-fault'}`} style={{ fontSize: '12px' }}>
+        <div className={`alert ${cert.allMatched ? 'alert-ok' : 'alert-fault'}`}>
           {cert.allMatched ? (
-            <CheckCircle2 size={15} style={{ flexShrink: 0, marginTop: '1px' }} />
+            <CheckCircle2 size={14} style={{ flexShrink: 0, marginTop: '1px' }} />
           ) : (
-            <XCircle size={15} style={{ flexShrink: 0, marginTop: '1px' }} />
+            <XCircle size={14} style={{ flexShrink: 0, marginTop: '1px' }} />
           )}
-          <div>
+          <div style={{ minWidth: 0 }}>
             <strong>
               {cert.allMatched
                 ? `${t.verifyPass} (${cert.vectorsChecked}/${cert.vectorsChecked})`
                 : t.verifyFail}
             </strong>
-            <div className="mono" style={{ fontSize: '11px', marginTop: '3px', opacity: 0.9 }}>
-              Block #{cert.pinnedBlock} · {cert.consensusMode} · REF deps: {cert.target.refDependencies.length}
+            <div className="mono" style={{ fontSize: '10.5px', marginTop: '2px', opacity: 0.9 }}>
+              Block #{cert.pinnedBlock.toLocaleString()} · {cert.consensusMode}
             </div>
           </div>
+        </div>
+      )}
+
+      {expanded && cert && (
+        <div className="table-well">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Vector</th>
+                <th>Input Hex</th>
+                <th>Local TAP-02</th>
+                <th>X Layer Mainnet</th>
+                <th>Match</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cert.vectors.map((v) => (
+                <tr key={v.index}>
+                  <td style={{ fontWeight: 600, color: 'var(--ink-primary)' }}>{v.label}</td>
+                  <td>{v.inputHex}</td>
+                  <td>{v.localOutputHex}</td>
+                  <td>{v.onchainOutputHex}</td>
+                  <td>
+                    <span className={`badge ${v.match ? 'badge-ok' : 'badge-fault'}`}>
+                      {v.match ? 'MATCH' : 'DIFF'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

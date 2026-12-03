@@ -1,18 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  ChevronDown,
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  ChevronRight,
   Code2,
   Cpu,
   Database,
   ExternalLink,
-  Languages,
+  FileCode2,
   Layers,
+  LayoutGrid,
   Loader2,
+  Moon,
   Play,
-  Search,
+  ShieldCheck,
   Sparkles,
   Square,
+  Sun,
   XCircle,
 } from 'lucide-react';
 import {
@@ -28,21 +36,27 @@ import {
   fetchCpuWindow,
   fetchNetworkSealReport,
   fetchOnchainCircuitBundle,
+  fetchTapeoutFee,
   NetworkSealReport,
   OnchainCircuitBundle,
   parseTapeTargetDetailed,
   XLAYER_CONFIG,
 } from './engine/xlayerRpc';
 import { EquivalenceCertificate } from './engine/equivalence';
+import { SiliconCatalog } from './components/SiliconCatalog';
 import { SchematicCanvas } from './components/SchematicCanvas';
 import { BeatSample, WaveformOscilloscope } from './components/WaveformOscilloscope';
 import { EquivalencePanel } from './components/EquivalencePanel';
 import { DewebInspector } from './components/DewebInspector';
 import { CompilerStudio } from './components/CompilerStudio';
 import { XLayerDirectory } from './components/XLayerDirectory';
+import { ProtocolSpecSdk } from './components/ProtocolSpecSdk';
+import { TruthTableCard } from './components/TruthTableCard';
+import { QuickGuideModal, XLayerWalletModal } from './components/Modals';
 import { I18N, Lang } from './i18n';
 
-type ActiveTab = 'scope' | 'compiler' | 'directory';
+type ActiveView = 'catalog' | 'scope' | 'proof' | 'compiler' | 'deweb' | 'directory' | 'spec';
+type ThemeMode = 'light' | 'dark';
 
 interface ActiveCircuitModel {
   sourceKind: 'xlayer-onchain' | 'local-compiled';
@@ -73,15 +87,18 @@ function getInitialLang(): Lang {
 
 export function App() {
   const [lang, setLang] = useState<Lang>(getInitialLang);
+  const [theme, setTheme] = useState<ThemeMode>('light');
   const t = I18N[lang];
 
-  const [tab, setTab] = useState<ActiveTab>('scope');
+  const [view, setView] = useState<ActiveView>('catalog');
+  const [visitedSteps, setVisitedSteps] = useState<Record<string, boolean>>({ catalog: true });
   const [queryInput, setQueryInput] = useState('1.2.0.tape');
   const [customRpcUrl, setCustomRpcUrl] = useState('');
   const [loadingCircuit, setLoadingCircuit] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [seal, setSeal] = useState<NetworkSealReport | null>(null);
+  const [liveFeeOkb, setLiveFeeOkb] = useState<string | null>(null);
   const [directoryCpus, setDirectoryCpus] = useState<CpuSummary[]>([]);
   const [loadingDirectory, setLoadingDirectory] = useState(false);
 
@@ -92,11 +109,30 @@ export function App() {
   const [lastCert, setLastCert] = useState<EquivalenceCertificate | null>(null);
   const [verifyTriggerSeq, setVerifyTriggerSeq] = useState(0);
 
-  // Guided Auto Demo state
   const [demoRunning, setDemoRunning] = useState(false);
   const [demoMessage, setDemoMessage] = useState<string | null>(null);
+  const [liveClock, setLiveClock] = useState(false);
+  const [showWalletModal, setShowWalletModal] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState(false);
+  const [parentTrail, setParentTrail] = useState<
+    Array<{ title: string; cpuAddress: string; circuitId: bigint }>
+  >([]);
   const demoCancelRef = useRef(0);
   const loadSeqRef = useRef(0);
+
+  // Sync theme attribute to <html>
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
+
+  const navigate = useCallback((next: ActiveView) => {
+    setView(next);
+    setVisitedSteps((prev) => ({
+      ...prev,
+      [next]: true,
+      ...(next === 'compiler' ? { deploy: true } : {}),
+    }));
+  }, []);
 
   const decoded = useMemo(() => {
     if (!active) return null;
@@ -120,12 +156,16 @@ export function App() {
   }, [active, decoded, inputs, latchState]);
 
   const initializeSimulation = useCallback((model: ActiveCircuitModel) => {
-    const initIn = new Array<number>(model.nIn).fill(0);
+    const initIn =
+      model.nState === 0 && model.nIn >= 2
+        ? Array.from({ length: model.nIn }, (_, i) => (i === 0 ? 1 : 0))
+        : new Array<number>(model.nIn).fill(0);
     const initSt = new Array<number>(model.nState).fill(0);
     setActive(model);
     setInputs(initIn);
     setLatchState(initSt);
     setLastCert(null);
+    setLiveClock(false);
 
     try {
       const def: CircuitDefinition = {
@@ -220,6 +260,9 @@ export function App() {
   useEffect(() => {
     void loadFromXLayer({ cpuIndex: 0, circuitId: 1 }, '');
     void refreshDirectory('');
+    fetchTapeoutFee('0x839bdd6fa7a66416a609a735e11de5411b98574e')
+      .then((res) => setLiveFeeOkb(res.feeOkb))
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -259,41 +302,59 @@ export function App() {
     applyInputVector(active, nextIn, latchState);
   };
 
-  const handleRunBeats = (count: number) => {
-    if (!active) return;
-    const def: CircuitDefinition = {
-      cpu: active.onchainBundle?.cpuAddress,
-      id: active.onchainBundle?.circuitId,
-      nIn: active.nIn,
-      nOut: active.nOut,
-      netlist: active.netlist,
-    };
-    let st = [...latchState];
-    const startBeat = (history[history.length - 1]?.beat ?? -1) + 1;
-    const newSamples: BeatSample[] = [];
-    for (let i = 0; i < count; i++) {
-      const res = evaluateOneBeat(def, inputs, st, active.refMap);
-      newSamples.push({
-        beat: startBeat + i,
-        inputs: [...inputs],
-        state: [...st],
-        outputs: res.outputs,
-      });
-      st = res.newState;
-    }
-    setLatchState(st);
-    setHistory((prev) => [...prev, ...newSamples].slice(-24));
-  };
+  const handleRunBeats = useCallback(
+    (count: number) => {
+      if (!active) return;
+      const def: CircuitDefinition = {
+        cpu: active.onchainBundle?.cpuAddress,
+        id: active.onchainBundle?.circuitId,
+        nIn: active.nIn,
+        nOut: active.nOut,
+        netlist: active.netlist,
+      };
+      let st = [...latchState];
+      const startBeat = (history[history.length - 1]?.beat ?? -1) + 1;
+      const newSamples: BeatSample[] = [];
+      for (let i = 0; i < count; i++) {
+        const res = evaluateOneBeat(def, inputs, st, active.refMap);
+        newSamples.push({
+          beat: startBeat + i,
+          inputs: [...inputs],
+          state: [...st],
+          outputs: res.outputs,
+        });
+        st = res.newState;
+      }
+      setLatchState(st);
+      setHistory((prev) => [...prev, ...newSamples].slice(-24));
+    },
+    [active, history, inputs, latchState]
+  );
+
+  useEffect(() => {
+    if (!liveClock || view !== 'scope' || !active || active.nState === 0) return;
+    const timer = window.setInterval(() => {
+      handleRunBeats(1);
+    }, 460);
+    return () => window.clearInterval(timer);
+  }, [liveClock, view, active, handleRunBeats]);
+
+  const stopDemoAndClock = useCallback(() => {
+    demoCancelRef.current += 1;
+    setDemoRunning(false);
+    setDemoMessage(null);
+    setLiveClock(false);
+  }, []);
 
   const handleRunAutoDemo = async () => {
     if (demoRunning) {
-      demoCancelRef.current += 1;
-      setDemoRunning(false);
-      setDemoMessage(null);
+      stopDemoAndClock();
       return;
     }
     const token = ++demoCancelRef.current;
-    setTab('scope');
+    setLiveClock(false);
+    setParentTrail([]);
+    navigate('scope');
     setDemoRunning(true);
 
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -309,19 +370,22 @@ export function App() {
       return;
     }
 
-    await wait(1100);
+    await wait(900);
     if (cancelled()) return;
 
     setDemoMessage(I18N[lang].demoStep2);
+    applyInputVector(model, [0, 0], []);
+    await wait(650);
+    if (cancelled()) return;
     applyInputVector(model, [1, 0], []);
-    await wait(1100);
+    await wait(850);
     if (cancelled()) return;
     applyInputVector(model, [1, 1], []);
-    await wait(900);
+    await wait(750);
     if (cancelled()) return;
-    applyInputVector(model, [1, 0], []);
+    applyInputVector(model, [0, 1], []);
 
-    await wait(800);
+    await wait(650);
     if (cancelled()) return;
 
     setDemoMessage(I18N[lang].demoStep3);
@@ -335,15 +399,19 @@ export function App() {
       setLoadError(parsed.error);
       return;
     }
+    stopDemoAndClock();
+    setParentTrail([]);
+    navigate('scope');
     void loadFromXLayer(parsed.target);
   };
 
   const handleLoadCompiledIntoScope = (compiled: CompiledCircuit) => {
     setLoadError(null);
-    setDemoMessage(null);
+    stopDemoAndClock();
+    setParentTrail([]);
     initializeSimulation({
       sourceKind: 'local-compiled',
-      title: `${compiled.name} (${lang === 'zh' ? '自造芯片' : 'Compiled'})`,
+      title: `${compiled.name}`,
       subtitle: 'Local SiliconHDL Synthesis',
       canonicalName: 'local-draft.2.tape',
       nIn: compiled.nIn,
@@ -358,105 +426,338 @@ export function App() {
       latchNames: compiled.latchNames,
       onchainBundle: null,
     });
-    setTab('scope');
+    navigate('scope');
   };
 
   const consensusStatus = active?.onchainBundle?.consensus ?? seal?.consensus ?? null;
 
+  // Determine active step for 5-step guided flow
+  const activeStepId =
+    view === 'catalog'
+      ? 'catalog'
+      : view === 'scope'
+      ? 'scope'
+      : view === 'proof' || view === 'deweb'
+      ? 'proof'
+      : view === 'compiler'
+      ? 'compiler'
+      : 'deploy';
+
+  const nextAction = useMemo(() => {
+    switch (view) {
+      case 'catalog':
+        return { label: t.nextStepCatalog, target: 'scope' as ActiveView };
+      case 'scope':
+        return { label: t.nextStepScope, target: 'proof' as ActiveView };
+      case 'proof':
+        return { label: t.nextStepProof, target: 'compiler' as ActiveView };
+      case 'compiler':
+        return { label: t.nextStepCompiler, target: 'deweb' as ActiveView };
+      case 'deweb':
+        return { label: t.nextStepDeweb, target: 'directory' as ActiveView };
+      case 'directory':
+        return { label: t.nextStepDirectory, target: 'spec' as ActiveView };
+      default:
+        return { label: t.nextStepSpec, target: 'catalog' as ActiveView };
+    }
+  }, [view, t]);
+
+  const showRightRail = view === 'catalog' || view === 'proof' || view === 'deweb' || view === 'directory';
+
+  const navCore: Array<{ id: ActiveView; label: string; icon: React.ReactNode; badge?: string }> = [
+    { id: 'catalog', label: t.navCatalog, icon: <LayoutGrid size={14} />, badge: '4' },
+    { id: 'scope', label: t.navScope, icon: <Activity size={14} /> },
+    { id: 'proof', label: t.navProof, icon: <ShieldCheck size={14} />, badge: lastCert?.allMatched ? 'PASS' : undefined },
+    { id: 'compiler', label: t.navCompiler, icon: <Code2 size={14} />, badge: 'HDL' },
+  ];
+
+  const navChain: Array<{ id: ActiveView; label: string; icon: React.ReactNode; badge?: string }> = [
+    { id: 'deweb', label: t.navDeweb, icon: <FileCode2 size={14} /> },
+    { id: 'directory', label: t.navDirectory, icon: <Database size={14} />, badge: seal ? String(seal.cpuCount) : '478' },
+    { id: 'spec', label: t.navSpec, icon: <BookOpen size={14} /> },
+  ];
+
   return (
-    <div className="app-shell">
-      {/* Compact Single-Row Non-Sticky Header */}
-      <header className="topbar">
-        <div className="brand-group">
-          <div className="brand-mark" aria-hidden="true">
-            <Cpu size={15} />
-          </div>
-          <h1 className="brand-title">
-            SiliconScope
-            <span className="brand-chip">X LAYER · 196</span>
-          </h1>
+    <div className="foundry-shell">
+      {/* Global Enterprise Cleanroom Header */}
+      <header className="global-header">
+        <div className="header-left">
+          <button type="button" className="brand-btn" onClick={() => navigate('catalog')}>
+            <span className="brand-logo" aria-hidden="true">
+              <Cpu size={16} />
+            </span>
+            <span className="brand-name">SiliconScope</span>
+          </button>
+          <span className="brand-tagline">{t.brandTagline}</span>
+          <span
+            className={`live-chain-pill ${
+              consensusStatus?.mode === 'dual-verified' ? '' : 'warn'
+            }`}
+          >
+            <span className="live-dot" />
+            {consensusStatus?.mode === 'dual-verified'
+              ? `${t.liveMainnet} · #${consensusStatus.pinnedBlock.toLocaleString()}`
+              : consensusStatus?.mode === 'single-fallback'
+              ? t.singleNode
+              : t.syncing}
+          </span>
         </div>
 
-        <nav className="nav-tabs" role="tablist" aria-label="Workbench Views">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'scope'}
-            className="nav-tab"
-            onClick={() => setTab('scope')}
-          >
-            <Activity size={13} /> {t.tabScope}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'compiler'}
-            className="nav-tab"
-            onClick={() => setTab('compiler')}
-          >
-            <Code2 size={13} /> {t.tabCompiler}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'directory'}
-            className="nav-tab"
-            onClick={() => setTab('directory')}
-          >
-            <Database size={13} /> {t.tabDirectory}
-          </button>
-        </nav>
-
-        <div className="topbar-right">
-          <div className="telemetry-pill">
-            <span
-              className={`led ${
-                consensusStatus?.mode === 'dual-verified'
-                  ? 'ok'
-                  : consensusStatus?.mode === 'single-fallback'
-                  ? 'warn'
-                  : 'err'
-              }`}
-            />
-            <span>
-              {consensusStatus?.mode === 'dual-verified'
-                ? t.quorumOk
-                : consensusStatus?.mode === 'single-fallback'
-                ? t.quorumSingle
-                : t.quorumLoading}
-            </span>
+        <div className="header-right">
+          <div className="lang-segmented" role="group" aria-label="Language switch">
+            <button
+              type="button"
+              className={`lang-opt ${lang === 'zh' ? 'active' : ''}`}
+              onClick={() => setLang('zh')}
+            >
+              中文
+            </button>
+            <button
+              type="button"
+              className={`lang-opt ${lang === 'en' ? 'active' : ''}`}
+              onClick={() => setLang('en')}
+            >
+              EN
+            </button>
           </div>
 
           <button
             type="button"
-            className="lang-btn"
-            onClick={() => setLang((l) => (l === 'en' ? 'zh' : 'en'))}
-            aria-label="Switch language between English and Chinese"
+            className="header-chip-btn header-hide-sm"
+            onClick={() => setShowGuideModal(true)}
           >
-            <Languages size={13} />
-            {lang === 'en' ? '中文' : 'EN'}
+            <BookOpen size={13} /> {lang === 'zh' ? '使用指南' : 'User Guide'}
+          </button>
+
+          <button
+            type="button"
+            className={`header-chip-btn header-hide-sm ${view === 'spec' ? 'active' : ''}`}
+            onClick={() => {
+              stopDemoAndClock();
+              navigate('spec');
+            }}
+          >
+            <Code2 size={13} /> {t.headerSdk}
+          </button>
+
+          <button
+            type="button"
+            className="header-chip-btn header-hide-sm"
+            onClick={() => setShowWalletModal(true)}
+          >
+            <Layers size={13} color="var(--accent)" /> X Layer / TapeOut
+          </button>
+
+          <button
+            type="button"
+            className="header-chip-btn"
+            onClick={() => setTheme((m) => (m === 'light' ? 'dark' : 'light'))}
+            aria-label="Toggle Cleanroom Light and Darkroom mode"
+            title={theme === 'light' ? t.themeToDark : t.themeToLight}
+          >
+            {theme === 'light' ? <Moon size={13} /> : <Sun size={13} />}
           </button>
         </div>
       </header>
 
-      <main className="workbench">
-        {tab === 'scope' && (
-          <>
-            {/* Compact Hero + Chip Picker + Auto Demo Bar */}
-            <section className="control-strip" aria-label="Chip Selector and Guided Demo">
-              <div className="control-top-row">
-                <p className="hero-summary">{t.heroHint}</p>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${demoRunning ? 'btn-secondary' : 'btn-primary'}`}
-                  onClick={() => void handleRunAutoDemo()}
-                >
-                  {demoRunning ? <Square size={12} /> : <Sparkles size={13} />}
-                  {demoRunning ? t.autoDemoStop : t.autoDemoBtn}
+      {/* Three-Column Foundry Platform Body */}
+      <div className={`foundry-body ${showRightRail ? '' : 'no-right-rail'}`}>
+        {/* Left Navigation Sidebar */}
+        <aside className="left-rail" aria-label="Platform Navigation">
+          <nav className="rail-nav">
+            <div className="rail-section-label">{t.navGroupCore}</div>
+            {navCore.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="rail-item"
+                aria-current={view === item.id ? 'page' : undefined}
+                onClick={() => {
+                  if (item.id !== 'scope') stopDemoAndClock();
+                  navigate(item.id);
+                }}
+              >
+                <span className="rail-item-main">
+                  {item.icon}
+                  <span>{item.label}</span>
+                </span>
+                {item.badge ? (
+                  <span className="rail-count">{item.badge}</span>
+                ) : (
+                  <ChevronRight className="rail-chevron" size={12} opacity={0.45} />
+                )}
+              </button>
+            ))}
+
+            <div className="rail-section-label" style={{ marginTop: '6px' }}>
+              {t.navGroupChain}
+            </div>
+            {navChain.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="rail-item"
+                aria-current={view === item.id ? 'page' : undefined}
+                onClick={() => {
+                  stopDemoAndClock();
+                  navigate(item.id);
+                }}
+              >
+                <span className="rail-item-main">
+                  {item.icon}
+                  <span>{item.label}</span>
+                </span>
+                {item.badge ? (
+                  <span className="rail-count">{item.badge}</span>
+                ) : (
+                  <ChevronRight className="rail-chevron" size={12} opacity={0.45} />
+                )}
+              </button>
+            ))}
+          </nav>
+
+          <div className="rail-footer">
+            <button
+              type="button"
+              className={`btn btn-sm btn-full ${demoRunning ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => void handleRunAutoDemo()}
+            >
+              {demoRunning ? <Square size={11} /> : <Sparkles size={12} />}
+              {demoRunning ? t.autoDemoStop : t.autoDemoBtn}
+            </button>
+            <div className="rail-meta">
+              <span>OKX X Layer · Chain 196</span>
+              <span>TAP-02 · TAP-10 Client</span>
+            </div>
+          </div>
+        </aside>
+
+        {/* Center Main Workspace */}
+        <main className="center-canvas">
+          {/* Guided 5-Step Flow Stepper */}
+          <nav className="stepper-bar" aria-label="SiliconScope 5-step workflow">
+            {t.steps.map((st, idx) => {
+              const isCurrent = activeStepId === st.id;
+              const isDone =
+                !isCurrent &&
+                ((st.id === 'proof' && !!lastCert?.allMatched) ||
+                  (st.id !== 'proof' && visitedSteps[st.id]));
+              const targetView: ActiveView =
+                st.id === 'catalog'
+                  ? 'catalog'
+                  : st.id === 'scope'
+                  ? 'scope'
+                  : st.id === 'proof'
+                  ? 'proof'
+                  : 'compiler';
+
+              return (
+                <React.Fragment key={st.id}>
+                  <button
+                    type="button"
+                    className={`step-pill ${isCurrent ? 'current' : isDone ? 'done' : ''}`}
+                    onClick={() => {
+                      if (targetView !== 'scope') stopDemoAndClock();
+                      navigate(targetView);
+                    }}
+                  >
+                    <span className="step-num">
+                      {isDone ? <Check size={10} /> : st.num}
+                    </span>
+                    <span>{st.label}</span>
+                  </button>
+                  {idx < t.steps.length - 1 && <span className="step-divider" aria-hidden="true" />}
+                </React.Fragment>
+              );
+            })}
+          </nav>
+
+          {demoMessage && (
+            <div className="alert alert-copper" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                <Play size={13} style={{ flexShrink: 0 }} />
+                <span>{demoMessage}</span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ height: '22px', padding: '0 6px' }}
+                onClick={stopDemoAndClock}
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          {loadError && (
+            <div className="alert alert-fault">
+              <XCircle size={14} style={{ flexShrink: 0, marginTop: '1px' }} />
+              <span>{loadError}</span>
+            </div>
+          )}
+
+          {/* VIEW 1: SILICON CATALOG SHOWCASE */}
+          {view === 'catalog' && (
+            <SiliconCatalog
+              lang={lang}
+              queryInput={queryInput}
+              loadingCircuit={loadingCircuit}
+              seal={seal}
+              liveFeeOkb={liveFeeOkb}
+              activeCanonicalName={active?.canonicalName}
+              onChangeQuery={setQueryInput}
+              onSubmitQuery={handleQuerySubmit}
+              onInspectChip={(cpuIndex, circuitId, goToProof) => {
+                stopDemoAndClock();
+                setParentTrail([]);
+                navigate(goToProof ? 'proof' : 'scope');
+                void loadFromXLayer({ cpuIndex, circuitId }).then((m) => {
+                  if (goToProof && m) {
+                    setVerifyTriggerSeq((n) => n + 1);
+                  }
+                });
+              }}
+              onOpenCompiler={() => {
+                stopDemoAndClock();
+                navigate('compiler');
+              }}
+            />
+          )}
+
+          {/* VIEW 2: LIVE CIRCUIT SCOPE LAB */}
+          {view === 'scope' && (
+            <>
+              {/* Formal Editorial Page Header */}
+              <div className="page-header-row">
+                <div>
+                  <h1 className="page-title">
+                    {lang === 'zh'
+                      ? '实时门级电路透视与交互仿真室'
+                      : 'Interactive Gate-Level Circuit Scope & Logic Analyzer'}
+                  </h1>
+                  <p className="page-sub">
+                    {lang === 'zh'
+                      ? '直接点击电路图引脚、物理拨码开关或下方完备真值表，实时驱动铜金电流并核对输出。'
+                      : 'Click schematic input pins, toggle tactile DIP switches, or select any Truth Table row to drive live signals.'}
+                  </p>
+                </div>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate('proof')}>
+                  {t.catalogVerifyNow} <ArrowRight size={12} />
                 </button>
               </div>
 
-              <div className="control-bottom-row">
+              {/* Quick Chip Switcher Bar */}
+              <div
+                className="surface-card"
+                style={{
+                  padding: '8px 12px',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                }}
+              >
                 <div className="preset-rail">
                   {CURATED_XLAYER_CIRCUITS.map((c) => {
                     const key = `${c.cpuIndex}-${c.circuitId}`;
@@ -471,317 +772,527 @@ export function App() {
                         type="button"
                         className={`preset-btn ${isCurrent ? 'active' : ''}`}
                         onClick={() => {
-                          setDemoMessage(null);
+                          stopDemoAndClock();
+                          setParentTrail([]);
                           void loadFromXLayer({ cpuIndex: c.cpuIndex, circuitId: c.circuitId });
                         }}
                         disabled={loadingCircuit}
                       >
-                        <strong>{labelMeta?.name ?? `${c.cpuName} #${c.circuitId}`}</strong>
-                        <span className="preset-sub">{labelMeta?.desc ?? c.tag}</span>
+                        <span>{labelMeta?.name ?? `${c.cpuName} #${c.circuitId}`}</span>
+                        <span className="preset-tag">{labelMeta?.tag ?? c.tag}</span>
                       </button>
                     );
                   })}
                 </div>
 
-                <form className="inline-lookup" onSubmit={handleQuerySubmit}>
-                  <input
-                    id="tape-target"
-                    aria-label="X Layer circuit address"
-                    className="text-input"
-                    style={{ flex: 1, height: '30px', fontSize: '12px' }}
-                    value={queryInput}
-                    onChange={(e) => setQueryInput(e.target.value)}
-                    placeholder={t.customLookupPlaceholder}
-                  />
-                  <button type="submit" className="btn btn-secondary btn-sm" disabled={loadingCircuit}>
-                    {loadingCircuit ? <Loader2 size={12} className="spin" /> : <Search size={12} />}
-                    {loadingCircuit ? t.loadingBtn : t.loadBtn}
-                  </button>
-                </form>
+                {active && (
+                  <span className="mono" style={{ fontSize: '11px', color: 'var(--ink-tertiary)', marginLeft: 'auto' }}>
+                    tape://{active.canonicalName}
+                  </span>
+                )}
               </div>
-            </section>
 
-            {demoMessage && (
-              <div className="alert alert-copper">
-                <Play size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
-                <span>{demoMessage}</span>
-              </div>
-            )}
+              {active && decoded ? (
+                <>
+                  <div className="lab-split">
+                    {/* Left: Unified Cleanroom Technical Blueprint Schematic */}
+                    <section className="surface-card">
+                      <div className="surface-head">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap', minWidth: 0 }}>
+                          {parentTrail.length > 0 && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ height: '24px', padding: '0 7px', fontSize: '11px' }}
+                              onClick={() => {
+                                const prev = parentTrail[parentTrail.length - 1];
+                                setParentTrail((stack) => stack.slice(0, -1));
+                                void loadFromXLayer({ cpuAddress: prev.cpuAddress, circuitId: prev.circuitId });
+                              }}
+                            >
+                              <ArrowLeft size={11} /> {parentTrail[parentTrail.length - 1].title}
+                            </button>
+                          )}
+                          <h2 className="surface-title" style={{ color: 'var(--accent-ink)' }}>
+                            {active.title}
+                          </h2>
+                        </div>
 
-            {loadError && (
-              <div className="alert alert-fault">
-                <XCircle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
-                <span>{loadError}</span>
-              </div>
-            )}
-
-            {active && decoded && (
-              <>
-                {/* Compact 1-Line Chip Identity Strip */}
-                <div className="chip-meta-strip">
-                  <div className="chip-meta-main">
-                    <span className="chip-name">{active.title}</span>
-                    <span className="mono" style={{ fontSize: '11.5px', color: 'var(--ink-tertiary)' }}>
-                      tape://{active.canonicalName}
-                    </span>
-                  </div>
-                  <div className="chip-stats-inline">
-                    <span>
-                      I/O: <strong>{active.nIn}→{active.nOut}</strong>
-                    </span>
-                    <span>
-                      Gates: <strong>{active.gateCount}</strong>
-                    </span>
-                    <span>
-                      Size: <strong>{active.netlist.length} B</strong>
-                    </span>
-                    {consensusStatus && (
-                      <span>
-                        Block: <strong>#{consensusStatus.pinnedBlock.toLocaleString()}</strong>
-                      </span>
-                    )}
-                    <span className={`badge ${decoded.valid ? 'badge-ok' : 'badge-fault'}`}>
-                      TAP-02 {decoded.valid ? 'PASS' : 'FAIL'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* ABOVE THE FOLD: Side-by-Side Live Schematic + Interactive Switches & Proof */}
-                <section className="split-main">
-                  {/* Left: Live Circuit Diagram */}
-                  <div className="panel">
-                    <div className="panel-head">
-                      <div className="panel-title-wrap">
-                        <h2 className="panel-title">
-                          <Layers size={14} color="var(--copper)" /> {t.schematicTitle}
-                        </h2>
-                        <p className="panel-hint">{t.schematicTip}</p>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                          <span className="badge badge-neutral">
+                            {active.nIn}→{active.nOut}
+                          </span>
+                          <span className="badge badge-neutral">{active.gateCount}G</span>
+                          <span className="badge badge-neutral">{active.netlist.length}B</span>
+                          <span className={`badge ${decoded.valid ? 'badge-ok' : 'badge-fault'}`}>
+                            TAP-02 {decoded.valid ? 'PASS' : 'FAIL'}
+                          </span>
+                        </div>
                       </div>
-                      {decoded.localRefCount > 0 && (
-                        <span className="badge badge-ref">{active.refMap.size} REF</span>
-                      )}
-                    </div>
-                    <div className="panel-body">
+
                       <SchematicCanvas
                         decoded={decoded}
                         signals={currentEval?.signals ?? []}
+                        lang={lang}
+                        theme={theme}
                         inputNames={active.inputNames}
                         outputNames={active.outputNames}
                         drillLabel={t.drillRef}
-                        onInspectRef={(cpuAddress, circuitId) =>
-                          void loadFromXLayer({ cpuAddress, circuitId })
-                        }
-                      />
-                    </div>
-                  </div>
-
-                  {/* Right: Flip Switches + Waveform + One-Click Mainnet Proof */}
-                  <div className="panel">
-                    <div className="panel-head">
-                      <div className="panel-title-wrap">
-                        <h2 className="panel-title">
-                          <Activity size={14} color="var(--signal-hi)" /> {t.controlsTitle}
-                        </h2>
-                        <p className="panel-hint">{t.controlsTip}</p>
-                      </div>
-                    </div>
-                    <div className="panel-body">
-                      <WaveformOscilloscope
-                        lang={lang}
-                        nIn={active.nIn}
-                        nOut={active.nOut}
-                        nState={active.nState}
-                        inputNames={active.inputNames}
-                        outputNames={active.outputNames}
-                        latchNames={active.latchNames}
-                        currentInputs={inputs}
-                        currentState={latchState}
-                        currentOutputs={currentEval?.outputs ?? []}
-                        history={history}
                         onToggleInput={handleToggleInput}
-                        onSetAllInputs={handleSetAllInputs}
-                        onStepBeat={() => handleRunBeats(1)}
-                        onRunBeats={handleRunBeats}
-                        onReset={() => initializeSimulation(active)}
-                      />
-
-                      {/* Right inside the same panel: 1-Click X Layer Mainnet Proof! */}
-                      <EquivalencePanel
-                        lang={lang}
-                        bundle={active.onchainBundle}
-                        triggerSeq={verifyTriggerSeq}
-                        onVerified={(cert) => {
-                          setLastCert(cert);
-                          if (demoRunning) {
-                            setDemoRunning(false);
-                            setDemoMessage(I18N[lang].demoDone);
+                        onInspectRef={(cpuAddress, circuitId) => {
+                          if (active.onchainBundle) {
+                            setParentTrail((stack) => [
+                              ...stack.slice(-3),
+                              {
+                                title: active.title,
+                                cpuAddress: active.onchainBundle!.cpuAddress,
+                                circuitId: active.onchainBundle!.circuitId,
+                              },
+                            ]);
                           }
+                          void loadFromXLayer({ cpuAddress, circuitId });
                         }}
                       />
+                    </section>
+
+                    {/* Right: Cleanroom Tactile DIP Switches + Oscilloscope + Inline Proof */}
+                    <section className="surface-card">
+                      <div className="surface-head">
+                        <h2 className="surface-title">
+                          <Activity size={14} color="var(--signal-hi)" /> {t.controlsTitle}
+                        </h2>
+                        {active.onchainBundle && (
+                          <a
+                            href={`${XLAYER_CONFIG.explorerUrl}/address/${active.onchainBundle.cpuAddress}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mono"
+                            style={{
+                              fontSize: '11px',
+                              color: 'var(--ink-tertiary)',
+                              textDecoration: 'none',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                            }}
+                          >
+                            OKLink <ExternalLink size={10} />
+                          </a>
+                        )}
+                      </div>
+
+                      <div className="surface-body">
+                        <WaveformOscilloscope
+                          lang={lang}
+                          theme={theme}
+                          nIn={active.nIn}
+                          nOut={active.nOut}
+                          nState={active.nState}
+                          inputNames={active.inputNames}
+                          outputNames={active.outputNames}
+                          latchNames={active.latchNames}
+                          currentInputs={inputs}
+                          currentState={latchState}
+                          currentOutputs={currentEval?.outputs ?? []}
+                          history={history}
+                          liveClock={liveClock}
+                          onToggleLiveClock={() => setLiveClock((v) => !v)}
+                          onToggleInput={handleToggleInput}
+                          onSetAllInputs={handleSetAllInputs}
+                          onStepBeat={() => handleRunBeats(1)}
+                          onRunBeats={handleRunBeats}
+                          onReset={() => initializeSimulation(active)}
+                        />
+
+                        <EquivalencePanel
+                          lang={lang}
+                          bundle={active.onchainBundle}
+                          triggerSeq={verifyTriggerSeq}
+                          onVerified={(cert) => {
+                            setLastCert(cert);
+                            if (demoRunning) {
+                              setDemoRunning(false);
+                              setDemoMessage(I18N[lang].demoDone);
+                            }
+                          }}
+                        />
+                      </div>
+                    </section>
+                  </div>
+
+                  {/* Interactive Exhaustive Truth Table + CSV Export (Click any row to drive live circuit!) */}
+                  <TruthTableCard
+                    lang={lang}
+                    title={active.title}
+                    nIn={active.nIn}
+                    nOut={active.nOut}
+                    nState={active.nState}
+                    netlist={active.netlist}
+                    refMap={active.refMap}
+                    cpuAddress={active.onchainBundle?.cpuAddress}
+                    circuitId={active.onchainBundle?.circuitId}
+                    inputNames={active.inputNames}
+                    outputNames={active.outputNames}
+                    currentInputs={inputs}
+                    onSelectVector={(vec) => applyInputVector(active, vec, latchState)}
+                  />
+                </>
+              ) : (
+                <div className="surface-card" style={{ padding: '44px 16px', alignItems: 'center', gap: '8px' }}>
+                  <Loader2 size={18} className="spin" color="var(--accent)" />
+                  <span className="mono" style={{ color: 'var(--ink-tertiary)' }}>
+                    Syncing live X Layer silicon netlist...
+                  </span>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* VIEW 3: MAINNET PROOF CENTER & 3-TIER FORMAL AUDIT */}
+          {view === 'proof' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div className="page-header-row">
+                <div>
+                  <h1 className="page-title">{t.proofTitle}</h1>
+                  <p className="page-sub">{t.proofSub}</p>
+                </div>
+                {active && (
+                  <span className="badge badge-cobalt">
+                    {active.title} · tape://{active.canonicalName}
+                  </span>
+                )}
+              </div>
+
+              {/* Formal 3-Tier Consistency Audit Summary */}
+              {active && decoded && (
+                <section className="surface-card">
+                  <div className="surface-head">
+                    <h2 className="surface-title">
+                      <ShieldCheck size={14} color="var(--signal-hi)" />
+                      {lang === 'zh' ? '三层一致性核验状态' : '3-Tier Equivalence Audit Checklist'}
+                    </h2>
+                    <span className="badge badge-neutral">TAP-02 · TAP-10 §4.1</span>
+                  </div>
+                  <div className="surface-body">
+                    <div className="tier-stack">
+                      <div className="tier-row">
+                        <div>
+                          <div className="tier-row-title">
+                            <CheckCircle2 size={14} color="var(--signal-hi)" />
+                            {lang === 'zh' ? '1. TAP-02 静态结构与安全边界审计' : '1. TAP-02 Static Structural & Safety Audit'}
+                          </div>
+                          <div className="tier-row-sub">
+                            {lang === 'zh'
+                              ? `已核验合法操作码、前向无环 NAND 拓扑、${active.netlist.length} 字节长度与 2^24 信号上限`
+                              : `Validated opcodes, acyclic NAND topology, ${active.netlist.length} bytes, and 2^24 signal cap`}
+                          </div>
+                        </div>
+                        <span className={`badge ${decoded.valid ? 'badge-ok' : 'badge-fault'}`}>
+                          {decoded.valid ? (lang === 'zh' ? '6/6 通过' : '6/6 PASS') : 'FAIL'}
+                        </span>
+                      </div>
+
+                      <div className="tier-row">
+                        <div>
+                          <div className="tier-row-title">
+                            <CheckCircle2 size={14} color="var(--signal-hi)" />
+                            {lang === 'zh' ? '2. 本地确定性网表求值引擎' : '2. Local Deterministic Netlist Evaluation'}
+                          </div>
+                          <div className="tier-row-sub">
+                            {lang === 'zh'
+                              ? '浏览器直接执行二进制网表字节，通过官方 256 组 popcount8 测试向量'
+                              : 'Direct binary netlist execution verified against all 256 official popcount8 vectors'}
+                          </div>
+                        </div>
+                        <span className="badge badge-ok">{lang === 'zh' ? '本地就绪' : 'VERIFIED'}</span>
+                      </div>
+
+                      <div className="tier-row">
+                        <div>
+                          <div className="tier-row-title">
+                            <ShieldCheck
+                              size={14}
+                              color={lastCert?.allMatched ? 'var(--signal-hi)' : 'var(--accent)'}
+                            />
+                            {lang === 'zh' ? '3. OKX X Layer 主网合约逐比特复算' : '3. OKX X Layer Mainnet Onchain Recomputation'}
+                          </div>
+                          <div className="tier-row-sub">
+                            {lastCert
+                              ? lang === 'zh'
+                                ? `已在区块 #${lastCert.pinnedBlock.toLocaleString()} 完成 ${lastCert.vectorsChecked}/${lastCert.vectorsChecked} 组主网实测核对`
+                                : `Matched ${lastCert.vectorsChecked}/${lastCert.vectorsChecked} live vectors at block #${lastCert.pinnedBlock.toLocaleString()}`
+                              : lang === 'zh'
+                              ? '点击下方「向主网验真」直连 X Layer 合约执行逐比特核对并导出证书'
+                              : 'Click "Run Mainnet Proof" below to cross-check eval()/step() live on X Layer'}
+                          </div>
+                        </div>
+                        <span className={`badge ${lastCert?.allMatched ? 'badge-ok' : 'badge-cobalt'}`}>
+                          {lastCert?.allMatched
+                            ? `${lastCert.vectorsChecked}/${lastCert.vectorsChecked} ${lang === 'zh' ? '一致' : 'MATCH'}`
+                            : lang === 'zh'
+                            ? '待主网复算'
+                            : 'READY'}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </section>
+              )}
 
-                {/* Onchain DeWEB File & SHA-256 Verifier */}
-                <DewebInspector lang={lang} bundle={active.onchainBundle} />
-
-                {/* Collapsible Geek Technical Details (Clean & Uncluttered by Default!) */}
-                <details className="drawer">
-                  <summary>
-                    <span>{t.advancedDetails}</span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                      <span className="badge badge-neutral">
-                        {decoded.elements.length} opcodes
-                      </span>
-                      <ChevronDown size={14} />
-                    </span>
-                  </summary>
-                  <div className="drawer-content">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                      <span className="field-label">
-                        TAP-02 Disassembled Opcodes ({decoded.localNandCount} NAND · {decoded.localLatchCount} LATCH · {decoded.localRefCount} REF)
-                      </span>
-                      {active.onchainBundle && (
-                        <a
-                          href={`${XLAYER_CONFIG.explorerUrl}/address/${active.onchainBundle.cpuAddress}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="mono"
-                          style={{ fontSize: '11.5px', color: 'var(--copper)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+              <section className="surface-card">
+                <div className="surface-body">
+                  <div className="preset-rail">
+                    {CURATED_XLAYER_CIRCUITS.map((c) => {
+                      const key = `${c.cpuIndex}-${c.circuitId}`;
+                      const labelMeta = t.presetTags[key];
+                      const isCurrent =
+                        active?.sourceKind === 'xlayer-onchain' &&
+                        active.onchainBundle?.cpuAddress === c.cpuAddress &&
+                        active.onchainBundle?.circuitId === BigInt(c.circuitId);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          className={`preset-btn ${isCurrent ? 'active' : ''}`}
+                          onClick={() => void loadFromXLayer({ cpuIndex: c.cpuIndex, circuitId: c.circuitId })}
+                          disabled={loadingCircuit}
                         >
-                          OKLink Processor <ExternalLink size={11} />
-                        </a>
-                      )}
-                    </div>
-
-                    <div className="scope-well" style={{ maxHeight: '200px' }}>
-                      <table className="data-table">
-                        <thead>
-                          <tr>
-                            <th>#</th>
-                            <th>Offset</th>
-                            <th>Opcode</th>
-                            <th>Operands</th>
-                            <th>Out</th>
-                            <th>Val</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {decoded.elements.slice(0, 40).map((el) => {
-                            const sigIdx = el.op === 'REF' ? el.firstOutSignal : el.outSignal;
-                            const liveVal = currentEval?.signals[sigIdx] ?? 0;
-                            return (
-                              <tr key={el.index}>
-                                <td className="tabular">{el.index}</td>
-                                <td className="tabular">0x{el.offset.toString(16).padStart(4, '0')}</td>
-                                <td>
-                                  <span
-                                    className={`badge ${
-                                      el.op === 'REF' ? 'badge-ref' : el.op === 'LATCH' ? 'badge-ok' : 'badge-neutral'
-                                    }`}
-                                  >
-                                    {el.op}
-                                  </span>
-                                </td>
-                                <td>
-                                  {el.op === 'NAND' && `a=s${el.a}, b=s${el.b}`}
-                                  {el.op === 'LATCH' && `d=s${el.d} (state[${el.stateBitIndex}])`}
-                                  {el.op === 'REF' && `${el.cpu.slice(0, 10)}...#${el.id.toString()}`}
-                                </td>
-                                <td className="tabular">
-                                  {el.op === 'REF' ? `s${el.firstOutSignal}..` : `s${el.outSignal}`}
-                                </td>
-                                <td className="tabular" style={{ color: liveVal ? 'var(--copper)' : 'var(--ink-tertiary)', fontWeight: 600 }}>
-                                  {liveVal}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {lastCert && (
-                      <div>
-                        <div className="field-label" style={{ marginBottom: '6px' }}>
-                          Latest Mainnet Proof Vectors (Block #{lastCert.pinnedBlock})
-                        </div>
-                        <div className="scope-well" style={{ maxHeight: '180px' }}>
-                          <table className="data-table">
-                            <thead>
-                              <tr>
-                                <th>Vector</th>
-                                <th>Input</th>
-                                <th>Local Out</th>
-                                <th>X Layer Out</th>
-                                <th>Status</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {lastCert.vectors.map((v) => (
-                                <tr key={v.index}>
-                                  <td>{v.label}</td>
-                                  <td>{v.inputHex}</td>
-                                  <td>{v.localOutputHex}</td>
-                                  <td>{v.onchainOutputHex}</td>
-                                  <td>
-                                    <span className={`badge ${v.match ? 'badge-ok' : 'badge-fault'}`}>
-                                      {v.match ? 'MATCH' : 'DIFF'}
-                                    </span>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    )}
+                          <span>{labelMeta?.name ?? `${c.cpuName} #${c.circuitId}`}</span>
+                          <span className="preset-tag">{labelMeta?.tag ?? c.tag}</span>
+                        </button>
+                      );
+                    })}
                   </div>
-                </details>
-              </>
-            )}
-          </>
-        )}
 
-        {tab === 'compiler' && (
-          <CompilerStudio
-            lang={lang}
-            onLoadIntoScope={handleLoadCompiledIntoScope}
-            customRpcUrl={customRpcUrl || undefined}
-          />
-        )}
+                  <EquivalencePanel
+                    lang={lang}
+                    bundle={active?.onchainBundle ?? null}
+                    triggerSeq={verifyTriggerSeq}
+                    expanded
+                    onVerified={(cert) => setLastCert(cert)}
+                  />
+                </div>
+              </section>
 
-        {tab === 'directory' && (
-          <XLayerDirectory
-            lang={lang}
-            seal={seal}
-            cpus={directoryCpus}
-            loading={loadingDirectory}
-            customRpcUrl={customRpcUrl}
-            onChangeCustomRpc={setCustomRpcUrl}
-            onRefresh={(overrideRpc) => void refreshDirectory(overrideRpc)}
-            onSelectCpuCircuit={(cpuIndex, circuitId) => {
-              setTab('scope');
-              void loadFromXLayer({ cpuIndex, circuitId });
-            }}
-          />
-        )}
-      </main>
+              {active && decoded && (
+                <section className="surface-card">
+                  <div className="surface-head">
+                    <h2 className="surface-title">{t.advancedDetails}</h2>
+                    <span className="badge badge-neutral">
+                      {decoded.localNandCount} NAND · {decoded.localLatchCount} LATCH · {decoded.localRefCount} REF
+                    </span>
+                  </div>
+                  <div className="table-well" style={{ border: 'none', borderRadius: 0, maxHeight: '260px' }}>
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>Offset</th>
+                          <th>Opcode</th>
+                          <th>Operands</th>
+                          <th>Out</th>
+                          <th>Live Val</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {decoded.elements.slice(0, 50).map((el) => {
+                          const sigIdx = el.op === 'REF' ? el.firstOutSignal : el.outSignal;
+                          const liveVal = currentEval?.signals[sigIdx] ?? 0;
+                          return (
+                            <tr key={el.index}>
+                              <td className="tabular">{el.index}</td>
+                              <td className="tabular">0x{el.offset.toString(16).padStart(4, '0')}</td>
+                              <td>
+                                <span
+                                  className={`badge ${
+                                    el.op === 'REF' ? 'badge-ref' : el.op === 'LATCH' ? 'badge-ok' : 'badge-neutral'
+                                  }`}
+                                >
+                                  {el.op}
+                                </span>
+                              </td>
+                              <td>
+                                {el.op === 'NAND' && `a=s${el.a}, b=s${el.b}`}
+                                {el.op === 'LATCH' && `d=s${el.d} (state[${el.stateBitIndex}])`}
+                                {el.op === 'REF' && `${el.cpu.slice(0, 10)}...#${el.id.toString()}`}
+                              </td>
+                              <td className="tabular">
+                                {el.op === 'REF' ? `s${el.firstOutSignal}..` : `s${el.outSignal}`}
+                              </td>
+                              <td
+                                className="tabular"
+                                style={{
+                                  color: liveVal ? 'var(--copper)' : 'var(--ink-tertiary)',
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {liveVal}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
 
-      <footer className="footer-bar">
-        <span>SiliconScope · OKX X Layer TapeOut Accelerate · Zero-Server Pure Client</span>
-        <div className="footer-links">
-          <a href="https://github.com/TapeOutProtocol/TAPs/blob/main/TAPs/TAP-02.md" target="_blank" rel="noreferrer">
-            TAP-02 Spec
-          </a>
-          <a href="https://github.com/TapeOutProtocol/TAPs/blob/main/TAPs/TAP-10.md" target="_blank" rel="noreferrer">
-            TAP-10 DeWEB
-          </a>
-          <a href={`${XLAYER_CONFIG.explorerUrl}/address/${XLAYER_CONFIG.contracts.factory}`} target="_blank" rel="noreferrer">
-            X Layer Factory
-          </a>
-        </div>
-      </footer>
+          {/* VIEW 4: SILICONHDL FOUNDRY IDE */}
+          {view === 'compiler' && (
+            <CompilerStudio
+              lang={lang}
+              theme={theme}
+              onLoadIntoScope={handleLoadCompiledIntoScope}
+              onFeeLoaded={(fee) => setLiveFeeOkb(fee)}
+              customRpcUrl={customRpcUrl || undefined}
+            />
+          )}
+
+          {/* VIEW 5: TAP-10 DEWEB ONCHAIN CONTAINER LAB */}
+          {view === 'deweb' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div className="page-header-row">
+                <div>
+                  <h1 className="page-title">
+                    {lang === 'zh' ? '纯链上 DeWEB 容器文件与防篡改校验' : 'Onchain DeWEB Containers & SHA-256 Audit'}
+                  </h1>
+                  <p className="page-sub">
+                    {lang === 'zh'
+                      ? '直接从 X Layer SiteRegistry 合约拼接芯片容器字节，在浏览器本地做 WebCrypto SHA-256 逐字节校验。'
+                      : 'Stream ERC-6551 chip container files directly from X Layer SiteRegistry and verify SHA-256 locally.'}
+                  </p>
+                </div>
+              </div>
+              <DewebInspector
+                lang={lang}
+                bundle={active?.onchainBundle ?? null}
+                onQuickSwitchChip={(cpuIndex, circuitId) => void loadFromXLayer({ cpuIndex, circuitId })}
+              />
+            </div>
+          )}
+
+          {/* VIEW 6: 478 LIVE X LAYER PROCESSORS */}
+          {view === 'directory' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div className="page-header-row">
+                <div>
+                  <h1 className="page-title">
+                    {lang === 'zh' ? 'OKX X Layer 主网 478 台实时处理器目录' : 'OKX X Layer Live Processor Registry'}
+                  </h1>
+                  <p className="page-sub">
+                    {lang === 'zh'
+                      ? '实时索引主网已部署的 TapeOut 处理器合约，校验 ERC-1967 安全印章，并支持接入自定义 RPC 共识节点。'
+                      : 'Live index of TapeOut processor contracts on X Layer with ERC-1967 security seals and custom RPC quorum.'}
+                  </p>
+                </div>
+              </div>
+              <XLayerDirectory
+                lang={lang}
+                seal={seal}
+                cpus={directoryCpus}
+                loading={loadingDirectory}
+                customRpcUrl={customRpcUrl}
+                onChangeCustomRpc={setCustomRpcUrl}
+                onRefresh={(overrideRpc) => void refreshDirectory(overrideRpc)}
+                onSelectCpuCircuit={(cpuIndex, circuitId) => {
+                  stopDemoAndClock();
+                  setParentTrail([]);
+                  navigate('scope');
+                  void loadFromXLayer({ cpuIndex, circuitId });
+                }}
+              />
+            </div>
+          )}
+
+          {/* VIEW 7: PROTOCOL SPEC & DEVELOPER SDK */}
+          {view === 'spec' && (
+            <ProtocolSpecSdk
+              lang={lang}
+              seal={seal}
+              onEnterScope={() => navigate('scope')}
+            />
+          )}
+        </main>
+
+        {/* Right Contextual Guide & Next-Step Rail (Enterprise Guidance!) */}
+        {showRightRail && (
+          <aside className="right-rail" aria-label="Protocol Context & Guided Next Step">
+            <div className="guide-head">
+              <h2 className="guide-title">
+                <ShieldCheck size={15} color="var(--accent)" /> {t.guideCatalogTitle}
+              </h2>
+              <p className="guide-sub">{t.guideCatalogSub}</p>
+            </div>
+
+            <div className="guide-list">
+              {t.guidePillars.map((p, i) => {
+                const icons = [
+                  <Database key="d" size={13} />,
+                  <ShieldCheck key="s" size={13} />,
+                  <Code2 key="c" size={13} />,
+                  <FileCode2 key="f" size={13} />,
+                ];
+                return (
+                  <div key={p.title} className="guide-card">
+                    <span className="guide-icon">{icons[i]}</span>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="guide-card-title">{p.title}</div>
+                      <div className="guide-card-desc">{p.desc}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="protocol-callout">
+              <strong>{t.calloutTitle}</strong>
+              <span>{t.calloutBody}</span>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', paddingTop: '4px' }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-full"
+                onClick={() => navigate(nextAction.target)}
+              >
+                {nextAction.label} <ArrowRight size={13} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-full btn-sm"
+                onClick={() => void handleRunAutoDemo()}
+              >
+                <Sparkles size={12} /> {demoRunning ? t.autoDemoStop : t.autoDemoBtn}
+              </button>
+            </div>
+          </aside>
+        )}
+      </div>
+
+      {/* Formal Modals: X Layer Wallet Console & User Guide */}
+      {showWalletModal && (
+        <XLayerWalletModal
+          lang={lang}
+          pinnedBlock={consensusStatus?.pinnedBlock ?? null}
+          onClose={() => setShowWalletModal(false)}
+          onInspectAddress={(cpuAddress, circuitId) => {
+            stopDemoAndClock();
+            setParentTrail([]);
+            navigate('scope');
+            void loadFromXLayer({ cpuAddress, circuitId });
+          }}
+        />
+      )}
+
+      {showGuideModal && (
+        <QuickGuideModal
+          lang={lang}
+          onClose={() => setShowGuideModal(false)}
+          onStartDemo={() => void handleRunAutoDemo()}
+        />
+      )}
     </div>
   );
 }

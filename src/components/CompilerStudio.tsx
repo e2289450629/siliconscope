@@ -5,6 +5,7 @@ import {
   Copy,
   Cpu,
   ExternalLink,
+  Layers,
   Loader2,
   Play,
   Send,
@@ -16,6 +17,7 @@ import {
   compileSiliconHDL,
   SILICON_PRESETS,
 } from '../engine/compiler';
+import { evaluateOneBeat } from '../engine/tap02';
 import {
   encodeTapeoutCalldata,
   fetchTapeoutFee,
@@ -24,11 +26,15 @@ import {
   TapeoutPreflightResult,
   XLAYER_CONFIG,
 } from '../engine/xlayerRpc';
+import { SchematicCanvas } from './SchematicCanvas';
+import { TruthTableCard } from './TruthTableCard';
 import { I18N, Lang } from '../i18n';
 
 interface CompilerStudioProps {
   lang: Lang;
+  theme?: 'light' | 'dark';
   onLoadIntoScope: (compiled: CompiledCircuit) => void;
+  onFeeLoaded?: (feeOkb: string) => void;
   customRpcUrl?: string;
 }
 
@@ -42,7 +48,9 @@ declare global {
 
 export const CompilerStudio: React.FC<CompilerStudioProps> = ({
   lang,
+  theme = 'light',
   onLoadIntoScope,
+  onFeeLoaded,
   customRpcUrl,
 }) => {
   const t = I18N[lang];
@@ -62,6 +70,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
   const [walletStatus, setWalletStatus] = useState<string | null>(null);
   const [walletError, setWalletError] = useState<string | null>(null);
   const feeReqRef = useRef(0);
+  const gutterRef = useRef<HTMLDivElement | null>(null);
 
   const compileResult = useMemo(() => {
     try {
@@ -75,6 +84,24 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
     }
   }, [source, circuitName]);
 
+  const previewSignals = useMemo(() => {
+    if (!compileResult.ok) return [];
+    const c = compileResult.compiled;
+    try {
+      const sampleIn = Array.from({ length: c.nIn }, (_, i) => (i % 2 === 0 ? 1 : 0));
+      let st = new Array<number>(c.nState).fill(0);
+      const def = { nIn: c.nIn, nOut: c.nOut, netlist: c.netlist };
+      let res = evaluateOneBeat(def, sampleIn, st, new Map());
+      if (c.nState > 0) {
+        st = res.newState;
+        res = evaluateOneBeat(def, sampleIn, st, new Map());
+      }
+      return res.signals;
+    } catch {
+      return [];
+    }
+  }, [compileResult]);
+
   const calldata = useMemo(() => {
     if (!compileResult.ok) return '';
     return encodeTapeoutCalldata(
@@ -84,12 +111,17 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
     );
   }, [compileResult]);
 
+  const lineNumbers = useMemo(() => {
+    const count = Math.max(14, source.split('\n').length);
+    return Array.from({ length: count }, (_, i) => i + 1);
+  }, [source]);
+
   useEffect(() => {
     setPreflight(null);
     const trimmed = targetCpu.trim();
     if (!isValidEvmAddress(trimmed)) {
       setFeeInfo(null);
-      setFeeError('Enter a valid 42-character 0x X Layer processor contract address.');
+      setFeeError('Enter a valid 42-char 0x X Layer processor address.');
       return;
     }
     const reqId = ++feeReqRef.current;
@@ -99,6 +131,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
       .then((res) => {
         if (reqId !== feeReqRef.current) return;
         setFeeInfo({ feeWei: res.feeWei, feeOkb: res.feeOkb });
+        onFeeLoaded?.(res.feeOkb);
       })
       .catch((err) => {
         if (reqId !== feeReqRef.current) return;
@@ -108,7 +141,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
       .finally(() => {
         if (reqId === feeReqRef.current) setLoadingFee(false);
       });
-  }, [targetCpu, customRpcUrl]);
+  }, [targetCpu, customRpcUrl, onFeeLoaded]);
 
   const handleSelectPreset = (id: string) => {
     const p = SILICON_PRESETS.find((x) => x.id === id);
@@ -170,7 +203,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
       setWalletError(
         lang === 'zh'
           ? '未检测到钱包插件。请安装 OKX Wallet 或 MetaMask 后再广播上链。'
-          : 'No EIP-1193 wallet detected. Install OKX Wallet or MetaMask to broadcast tapeout() on X Layer (Chain ID 196).'
+          : 'No EIP-1193 wallet detected. Install OKX Wallet or MetaMask to broadcast tapeout() on X Layer.'
       );
       return;
     }
@@ -230,130 +263,208 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
     ];
   }, [compileResult]);
 
+  const readableNetlist = useMemo(() => {
+    if (!compileResult.ok) return '';
+    const c = compileResult.compiled;
+    const sigName = (s: number): string => {
+      if (s === 0) return '0';
+      if (s === 1) return '1';
+      if (s >= 2 && s < 2 + c.nIn) return c.inputNames[s - 2] ?? `in${s - 2}`;
+      return `n${s}`;
+    };
+    const lines = c.decoded.elements.slice(0, 18).map((el) => {
+      if (el.op === 'NAND') return `n${el.outSignal} = NAND(${sigName(el.a)}, ${sigName(el.b)})`;
+      if (el.op === 'LATCH') return `n${el.outSignal} = LATCH(d=${sigName(el.d)}, q${el.stateBitIndex})`;
+      return `n${el.firstOutSignal}.. = REF(#${el.id.toString()})`;
+    });
+    if (c.decoded.elements.length > 18) {
+      lines.push(`... (${c.decoded.elements.length - 18} more gates)`);
+    }
+    return lines.join('\n');
+  }, [compileResult]);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-      {/* Compact Intro + Preset Templates */}
-      <div className="control-strip">
-        <p className="hero-summary">{t.compIntro}</p>
-        <div className="preset-rail">
-          <span className="field-label" style={{ marginRight: '4px' }}>
-            {t.compTemplates}:
-          </span>
-          {SILICON_PRESETS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={`preset-btn ${presetId === p.id ? 'active' : ''}`}
-              onClick={() => handleSelectPreset(p.id)}
-            >
-              <span>{p.title}</span>
-              <span className="preset-sub">({p.category})</span>
-            </button>
-          ))}
+      {/* Formal Editorial Page Header */}
+      <div className="page-header-row">
+        <div>
+          <h1 className="page-title">
+            {lang === 'zh' ? '把数字逻辑规则，实时综合为可上链的 TAP-02 网表' : 'Compile Digital Logic Rules into Canonical TAP-02 Netlists'}
+          </h1>
+          <p className="page-sub">
+            {lang === 'zh'
+              ? '所写即所得：同步生成可视化蓝图电路、可读 NAND 网表、完备真值表，并实时读取 X Layer 主网流片费。'
+              : 'Live synthesis to interactive circuit blueprint, symbolic NAND netlist, exhaustive CSV truth table, and live OKB TapeOut fee.'}
+          </p>
         </div>
+        <select
+          aria-label="Select SiliconHDL template"
+          className="select-input"
+          value={presetId}
+          onChange={(e) => handleSelectPreset(e.target.value)}
+        >
+          {SILICON_PRESETS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.title} ({p.category})
+            </option>
+          ))}
+        </select>
       </div>
 
-      {/* Side-by-side Source & Compiled Output */}
-      <div className="split-compiler">
-        <div className="panel">
-          <div className="panel-head">
-            <h3 className="panel-title">
-              <Cpu size={14} color="var(--copper)" /> {t.compSourceTitle}
-            </h3>
-            <span className="mono" style={{ fontSize: '11px', color: 'var(--ink-tertiary)' }}>
-              ~ &amp; | ^ MUX(s,a,b)
-            </span>
-          </div>
-          <div className="panel-body">
-            <textarea
-              id="hdl-editor"
-              aria-label="SiliconHDL source code"
-              className="code-editor"
-              spellCheck={false}
-              value={source}
-              onChange={(e) => setSource(e.target.value)}
-            />
-            {!compileResult.ok && (
-              <div className="alert alert-fault">
-                <XCircle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
-                <span className="mono" style={{ fontSize: '12px' }}>{compileResult.error}</span>
-              </div>
-            )}
-          </div>
+      {/* Cleanroom Template Selection Bar */}
+      <div
+        className="surface-card"
+        style={{ padding: '9px 12px', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}
+      >
+        <div className="preset-rail">
+          {SILICON_PRESETS.map((p) => {
+            const shortTitle = p.title
+              .replace('1-Bit ', '')
+              .replace('Synchronous ', '')
+              .replace('Programmable ', '')
+              .replace(' (LFSR)', '')
+              .replace(' Majority Gate', '');
+            return (
+              <button
+                key={p.id}
+                type="button"
+                className={`preset-btn ${presetId === p.id ? 'active' : ''}`}
+                onClick={() => handleSelectPreset(p.id)}
+                title={`${p.title} (${p.category})`}
+              >
+                <span>{shortTitle}</span>
+              </button>
+            );
+          })}
         </div>
 
-        <div className="panel">
-          <div className="panel-head">
-            <h3 className="panel-title">{t.compOutputTitle}</h3>
-            {compileResult.ok && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', marginLeft: 'auto' }}>
+          {compileResult.ok ? (
+            <>
+              <span className="badge badge-ok">
+                TAP-02 OK · {compileResult.compiled.netlist.length} B
+              </span>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
                 onClick={() => onLoadIntoScope(compileResult.compiled)}
               >
-                <Play size={13} /> {t.compOpenScope}
+                <Play size={12} /> {t.compOpenScope}
               </button>
-            )}
+            </>
+          ) : (
+            <span className="badge badge-fault">SYNTAX ERR</span>
+          )}
+        </div>
+      </div>
+
+      {/* Dual-Pane SiliconHDL IDE + Real-Time Synthesized Silicon Preview & X Layer TapeOut */}
+      <div className="ide-split-clean">
+        {/* Left: Embedded Dark Code Editor inside Cleanroom Card */}
+        <section className="surface-card">
+          <div className="surface-head">
+            <h2 className="surface-title">
+              <Cpu size={14} color="var(--accent)" /> {t.compSourceTitle}
+            </h2>
+            <span className="mono" style={{ fontSize: '10.5px', color: 'var(--ink-tertiary)' }}>
+              ~ &amp; | ^ MUX(s,a,b) LATCH
+            </span>
           </div>
 
-          <div className="panel-body">
+          <div className="ide-editor-wrap">
+            <div ref={gutterRef} className="ide-gutter" aria-hidden="true">
+              {lineNumbers.map((n) => (
+                <div key={n}>{n}</div>
+              ))}
+            </div>
+            <textarea
+              id="hdl-editor"
+              aria-label="SiliconHDL source code"
+              className="ide-textarea"
+              spellCheck={false}
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+              onScroll={(e) => {
+                if (gutterRef.current) gutterRef.current.scrollTop = e.currentTarget.scrollTop;
+              }}
+            />
+          </div>
+
+          {!compileResult.ok && (
+            <div style={{ padding: '10px 12px', borderTop: '1px solid var(--border)' }}>
+              <div className="alert alert-fault">
+                <XCircle size={14} style={{ flexShrink: 0, marginTop: '1px' }} />
+                <span className="mono" style={{ fontSize: '11.5px' }}>{compileResult.error}</span>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Right: Live Synthesized Circuit Microscope + Metrics + X Layer Deploy */}
+        <section className="surface-card">
+          <div className="surface-head">
+            <h2 className="surface-title">
+              <Layers size={14} color="var(--signal-hi)" /> {t.compOutputTitle}
+            </h2>
+            <span className={`badge ${feeInfo ? 'badge-copper' : 'badge-neutral'}`}>
+              {loadingFee ? 'Fee...' : feeInfo ? `TAPEOUT_FEE ${feeInfo.feeOkb} OKB` : 'Fee N/A'}
+            </span>
+          </div>
+
+          <div className="surface-body">
             {compileResult.ok ? (
               <>
-                <div className="metric-grid-4">
+                <div style={{ borderRadius: 'var(--r-sm)', overflow: 'hidden', border: '1px solid var(--scope-border)' }}>
+                  <SchematicCanvas
+                    decoded={compileResult.compiled.decoded}
+                    signals={previewSignals}
+                    lang={lang}
+                    theme={theme}
+                    inputNames={compileResult.compiled.inputNames}
+                    outputNames={compileResult.compiled.outputNames}
+                    compact
+                  />
+                </div>
+
+                <div className="stat-strip-4">
                   {[
                     { k: 'NANDs', v: compileResult.compiled.nandCount },
                     { k: 'LATCH', v: compileResult.compiled.latchCount },
                     { k: 'Bytes', v: compileResult.compiled.netlist.length },
                     { k: 'Transistors', v: compileResult.compiled.transistorsRequired },
                   ].map((m) => (
-                    <div key={m.k} className="metric-tile">
-                      <div className="readout-k">{m.k}</div>
-                      <div className="readout-v tabular">{m.v}</div>
+                    <div key={m.k} className="stat-cell">
+                      <span className="stat-k">{m.k}</span>
+                      <span className="stat-v tabular">{m.v}</span>
                     </div>
                   ))}
                 </div>
 
                 {compileResult.compiled.prunedGates > 0 && (
-                  <div className="alert alert-ok" style={{ fontSize: '12px', padding: '7px 10px' }}>
-                    <CheckCircle2 size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
+                  <div className="alert alert-ok" style={{ padding: '6px 10px' }}>
+                    <CheckCircle2 size={13} style={{ flexShrink: 0, marginTop: '1px' }} />
                     <span>
-                      Dead-Gate Pruned: -{compileResult.compiled.prunedGates} unused gate(s) removed automatically!
+                      Dead-Gate Optimizer pruned -{compileResult.compiled.prunedGates} unused gate(s).
                     </span>
                   </div>
                 )}
 
-                {/* X Layer Deploy Box */}
-                <div
-                  style={{
-                    padding: '10px 12px',
-                    background: 'var(--well)',
-                    border: '1px solid var(--hairline-strong)',
-                    borderRadius: 'var(--r-md)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '9px',
-                  }}
-                >
+                <div className="led-readout-box" style={{ gap: '9px' }}>
                   <div className="field-group">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <label className="field-label" htmlFor="target-cpu-addr">
-                        {t.compTargetCpu}
-                      </label>
-                      <span className={`badge ${feeInfo ? 'badge-copper' : 'badge-neutral'}`}>
-                        {loadingFee
-                          ? 'Reading fee...'
-                          : feeInfo
-                          ? `TAPEOUT_FEE: ${feeInfo.feeOkb} OKB`
-                          : 'Fee N/A'}
-                      </span>
-                    </div>
+                    <label className="field-label" htmlFor="target-cpu-addr">
+                      {t.compTargetCpu}
+                    </label>
                     <input
                       id="target-cpu-addr"
                       className="text-input"
                       value={targetCpu}
                       onChange={(e) => setTargetCpu(e.target.value)}
                     />
-                    {feeError && <span className="mono" style={{ fontSize: '11px', color: 'var(--fault)' }}>{feeError}</span>}
+                    {feeError && (
+                      <span className="mono" style={{ fontSize: '10.5px', color: 'var(--fault)' }}>
+                        {feeError}
+                      </span>
+                    )}
                   </div>
 
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -363,7 +474,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
                       onClick={() => void handlePreflight()}
                       disabled={preflighting || !isValidEvmAddress(targetCpu)}
                     >
-                      {preflighting ? <Loader2 size={13} className="spin" /> : <ShieldCheck size={13} />}
+                      {preflighting ? <Loader2 size={12} className="spin" /> : <ShieldCheck size={12} />}
                       {t.compPreflight}
                     </button>
                     <button
@@ -372,21 +483,21 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
                       onClick={() => void handleTapeOutWallet()}
                       disabled={!isValidEvmAddress(targetCpu)}
                     >
-                      <Send size={13} /> {t.compBroadcast} ({feeInfo ? `${feeInfo.feeOkb} OKB` : 'OKB'})
+                      <Send size={12} /> {t.compBroadcast} ({feeInfo ? `${feeInfo.feeOkb} OKB` : 'OKB'})
                     </button>
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm"
+                      className="btn btn-ghost btn-sm"
                       onClick={() => handleCopy('calldata', calldata)}
                     >
-                      <Copy size={13} /> {copied === 'calldata' ? t.compCopied : t.compCopyCalldata}
+                      <Copy size={12} /> {copied === 'calldata' ? t.compCopied : t.compCopyCalldata}
                     </button>
                     {isValidEvmAddress(targetCpu) && (
                       <a
                         href={`${XLAYER_CONFIG.explorerUrl}/address/${targetCpu.trim()}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="btn btn-secondary btn-sm"
+                        className="btn btn-ghost btn-sm"
                         style={{ textDecoration: 'none' }}
                       >
                         <ExternalLink size={12} /> OKLink
@@ -403,27 +514,25 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
                           ? 'alert-copper'
                           : 'alert-fault'
                       }`}
-                      style={{ fontSize: '12px' }}
                     >
                       <span>{preflight.message}</span>
                     </div>
                   )}
-                  {walletStatus && <div className="alert alert-ok" style={{ fontSize: '12px' }}>{walletStatus}</div>}
-                  {walletError && <div className="alert alert-fault" style={{ fontSize: '12px' }}>{walletError}</div>}
+                  {walletStatus && <div className="alert alert-ok">{walletStatus}</div>}
+                  {walletError && <div className="alert alert-fault">{walletError}</div>}
                 </div>
 
-                {/* Collapsible Geek Details */}
                 <details className="drawer">
                   <summary>
                     <span>{t.compAdvancedBytecode}</span>
-                    <ChevronDown size={14} />
+                    <ChevronDown size={13} />
                   </summary>
                   <div className="drawer-content">
                     <div className="audit-grid-2">
                       {tap02Checks.map((chk) => (
                         <div key={chk.rule} className="audit-tile">
-                          <span className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                            <CheckCircle2 size={12} color="var(--signal-hi)" />
+                          <span className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                            <CheckCircle2 size={11} color="var(--signal-hi)" />
                             {chk.rule}
                           </span>
                           <span className="mono" style={{ color: 'var(--ink-tertiary)' }}>
@@ -432,14 +541,20 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
                         </div>
                       ))}
                     </div>
+                    <div className="field-label">
+                      {lang === 'zh' ? '可读 NAND 网表映射（TAP-02 子集）' : 'Symbolic NAND Netlist Mapping'}
+                    </div>
+                    <pre className="code-snippet-box" style={{ maxHeight: '150px' }}>
+                      {readableNetlist}
+                    </pre>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span className="field-label">Raw TAP-02 Hex</span>
                       <button
                         type="button"
-                        className="btn btn-secondary btn-sm"
+                        className="btn btn-ghost btn-sm"
                         onClick={() => handleCopy('hex', compileResult.compiled.netlistHex)}
                       >
-                        <Copy size={12} /> {copied === 'hex' ? t.compCopied : t.compCopyHex}
+                        <Copy size={11} /> {copied === 'hex' ? t.compCopied : t.compCopyHex}
                       </button>
                     </div>
                     <div className="hex-box">{compileResult.compiled.netlistHex}</div>
@@ -447,11 +562,28 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
                 </details>
               </>
             ) : (
-              <div className="alert alert-copper">Fix syntax on the left to compile your chip.</div>
+              <div className="alert alert-copper">
+                Fix syntax on the left to synthesize live TAP-02 silicon.
+              </div>
             )}
           </div>
-        </div>
+        </section>
       </div>
+
+      {/* Auto-generated Exhaustive Truth Table + CSV Export for Combinational Templates */}
+      {compileResult.ok && (
+        <TruthTableCard
+          lang={lang}
+          title={compileResult.compiled.name}
+          nIn={compileResult.compiled.nIn}
+          nOut={compileResult.compiled.nOut}
+          nState={compileResult.compiled.nState}
+          netlist={compileResult.compiled.netlist}
+          refMap={new Map()}
+          inputNames={compileResult.compiled.inputNames}
+          outputNames={compileResult.compiled.outputNames}
+        />
+      )}
     </div>
   );
 };

@@ -1,57 +1,136 @@
 :root {
-  /* Physical instrument surface hierarchy (cleanroom logic analyzer) */
-  --chassis: #0c0f12;
-  --panel: #13171c;
-  --panel-hover: #181d24;
-  --well: #080a0d;
-  --elevated: #1c222a;
+  /* =========================================================================
+     SWISS SILICON FOUNDRY — CLEANROOM LIGHT MODE (Default)
+     Architectural ceramic white + deep lithography cobalt + wafer copper
+     ========================================================================= */
+  --bg-canvas: #f4f6fa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #eef2f7;
+  --bg-hover: #f1f5f9;
+  --bg-tint-cobalt: #eff4ff;
+  --bg-tint-copper: #fff8eb;
+  --bg-tint-emerald: #ecfdf5;
+  --bg-tint-fault: #fef2f2;
 
-  /* Quiet structural hairlines */
-  --hairline: rgba(255, 255, 255, 0.07);
-  --hairline-strong: rgba(255, 255, 255, 0.14);
-  --hairline-subtle: rgba(255, 255, 255, 0.04);
+  /* Cleanroom Technical Drafting Blueprint Canvas (Unified Light Mode!) */
+  --scope-bg: #fafcff;
+  --scope-bezel: #f1f5f9;
+  --scope-border: #dce3ee;
+  --scope-ink: #0f172a;
+  --scope-muted: #64748b;
+  --scope-grid-dot: rgba(15, 23, 42, 0.11);
+  --scope-grid-line: rgba(15, 23, 42, 0.04);
+  --code-bg: #f8fafc;
+  --code-gutter: #f1f5f9;
+  --code-ink: #0f172a;
 
-  /* Four-tier ink hierarchy (verified WCAG AA contrast on dark graphite) */
-  --ink-primary: #edf1f5;
-  --ink-secondary: #a8b3c2;
-  --ink-tertiary: #7b8798;
-  --ink-muted: #586372;
+  /* Crisp structural hairlines */
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --border-subtle: #edf2f7;
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05);
 
-  /* Single primary accent (wafer copper) + semantic probe colors */
-  --copper: #e5a00d;
-  --copper-dim: rgba(229, 160, 13, 0.14);
-  --copper-ring: rgba(229, 160, 13, 0.38);
+  /* Four-tier Ink Hierarchy (WCAG AA verified on white/off-white) */
+  --ink-primary: #0f172a;
+  --ink-secondary: #334155;
+  --ink-tertiary: #64748b;
+  --ink-muted: #94a3b8;
 
-  --signal-hi: #22c55e;
-  --signal-hi-dim: rgba(34, 197, 94, 0.14);
+  /* Primary Accent: Lithography Cobalt (distinct from competitor green!) */
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-soft: rgba(29, 78, 216, 0.09);
+  --accent-ring: rgba(29, 78, 216, 0.28);
+  --accent-ink: #1e40af;
+
+  /* Wafer Copper (Live energized silicon signal) + Semantic Probes */
+  --copper: #d97706;
+  --copper-bright: #f59e0b;
+  --copper-dim: rgba(217, 119, 6, 0.12);
+  --copper-ring: rgba(217, 119, 6, 0.36);
+
+  --signal-hi: #059669;
+  --signal-hi-bright: #10b981;
+  --signal-hi-dim: rgba(5, 150, 105, 0.11);
+  --signal-hi-ring: rgba(5, 150, 105, 0.32);
+
   --signal-lo: #475569;
-  --signal-ref: #38bdf8;
-  --signal-ref-dim: rgba(56, 189, 248, 0.14);
-  --fault: #ef4444;
-  --fault-dim: rgba(239, 68, 68, 0.14);
+  --signal-ref: #0284c7;
+  --signal-ref-dim: rgba(2, 132, 199, 0.1);
+  --fault: #dc2626;
+  --fault-dim: rgba(220, 38, 38, 0.1);
 
   /* Typography */
-  --font-display: 'Space Grotesk', system-ui, -apple-system, sans-serif;
-  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  --font-display: 'Space Grotesk', 'IBM Plex Sans', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
 
-  /* Spacing grid (4px base) */
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 20px;
-  --sp-6: 24px;
-
-  /* Radii scale */
-  --r-sm: 4px;
-  --r-md: 8px;
-  --r-lg: 10px;
+  /* Unified Corner Radius System */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 12px;
 
   /* Motion */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --dur-fast: 140ms;
-  --dur-med: 220ms;
+  --dur-med: 210ms;
+}
+
+/* Optional Darkroom Lab Mode (1-click switch for engineers who prefer dark UI) */
+[data-theme='dark'] {
+  --bg-canvas: #090c12;
+  --bg-surface: #111620;
+  --bg-subtle: #161d2a;
+  --bg-hover: #1a2232;
+  --bg-tint-cobalt: rgba(59, 130, 246, 0.12);
+  --bg-tint-copper: rgba(245, 158, 11, 0.12);
+  --bg-tint-emerald: rgba(16, 185, 129, 0.12);
+  --bg-tint-fault: rgba(244, 63, 94, 0.12);
+
+  --scope-bg: #06090f;
+  --scope-bezel: #0d121c;
+  --scope-border: rgba(255, 255, 255, 0.1);
+  --scope-ink: #eef2f6;
+  --scope-muted: #7d8ba0;
+  --scope-grid-dot: rgba(255, 255, 255, 0.09);
+  --scope-grid-line: rgba(255, 255, 255, 0.028);
+  --code-bg: #070b12;
+  --code-gutter: #0d131f;
+  --code-ink: #e2e8f0;
+
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --border-subtle: rgba(255, 255, 255, 0.05);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.35);
+
+  --ink-primary: #eef2f6;
+  --ink-secondary: #b0bccb;
+  --ink-tertiary: #7d8ba0;
+  --ink-muted: #556275;
+
+  --accent: #3b82f6;
+  --accent-hover: #60a5fa;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-ring: rgba(59, 130, 246, 0.38);
+  --accent-ink: #93c5fd;
+
+  --copper: #f0a500;
+  --copper-bright: #ffb81c;
+  --copper-dim: rgba(240, 165, 0, 0.15);
+  --copper-ring: rgba(240, 165, 0, 0.42);
+
+  --signal-hi: #10b981;
+  --signal-hi-bright: #34d399;
+  --signal-hi-dim: rgba(16, 185, 129, 0.15);
+  --signal-hi-ring: rgba(16, 185, 129, 0.36);
+
+  --signal-ref: #38bdf8;
+  --signal-ref-dim: rgba(56, 189, 248, 0.14);
+  --fault: #f43f5e;
+  --fault-dim: rgba(244, 63, 94, 0.15);
 }
 
 *,
@@ -64,13 +143,14 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background-color: var(--chassis);
+  background-color: var(--bg-canvas);
   color: var(--ink-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
 }
 
 button,
@@ -93,8 +173,26 @@ pre,
 }
 
 :focus-visible {
-  outline: 2px solid var(--copper);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.28);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.46);
 }
 
 @media (prefers-reduced-motion: reduce) {
