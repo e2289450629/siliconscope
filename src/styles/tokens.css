@@ -1,136 +1,153 @@
 :root {
   /* =========================================================================
-     SWISS SILICON FOUNDRY — CLEANROOM LIGHT MODE (Default)
-     Architectural ceramic white + deep lithography cobalt + wafer copper
+     SILICONSCOPE 3.0 - METROLOGY CLEANROOM DESIGN SYSTEM
+     Low-saturation Tungsten-Prussian Steel (#1d3b58) + Architectural Mist
+     Zero traffic-light rainbows, zero electric SaaS blue, WCAG AA verified.
      ========================================================================= */
-  --bg-canvas: #f4f6fa;
+  --bg-canvas: #f5f7f9;
   --bg-surface: #ffffff;
-  --bg-subtle: #eef2f7;
-  --bg-hover: #f1f5f9;
-  --bg-tint-cobalt: #eff4ff;
-  --bg-tint-copper: #fff8eb;
-  --bg-tint-emerald: #ecfdf5;
-  --bg-tint-fault: #fef2f2;
+  --bg-subtle: #edf1f5;
+  --bg-hover: #f0f4f8;
 
-  /* Cleanroom Technical Drafting Blueprint Canvas (Unified Light Mode!) */
-  --scope-bg: #fafcff;
-  --scope-bezel: #f1f5f9;
-  --scope-border: #dce3ee;
+  /* Calm, desaturated metrology tints (replaces rainbow KPI cards) */
+  --bg-tint-primary: #edf3f8;
+  --bg-tint-slate: #f1f4f8;
+  --bg-tint-ok: #edf6f1;
+  --bg-tint-copper: #faf3e8;
+  --bg-tint-fault: #fdf1f1;
+
+  /* Portal Split-Screen Architectural Drafting Surface */
+  --portal-grid-bg: #eef2f6;
+  --portal-grid-line: rgba(29, 59, 88, 0.055);
+
+  /* Unified Cleanroom Blueprint Canvas (Schematic + Oscilloscope + IDE) */
+  --scope-bg: #f9fbfd;
+  --scope-bezel: #f0f4f8;
+  --scope-border: #d8e0ea;
   --scope-ink: #0f172a;
-  --scope-muted: #64748b;
-  --scope-grid-dot: rgba(15, 23, 42, 0.11);
-  --scope-grid-line: rgba(15, 23, 42, 0.04);
-  --code-bg: #f8fafc;
-  --code-gutter: #f1f5f9;
+  --scope-muted: #5b6b7f;
+  --scope-grid-dot: rgba(15, 23, 42, 0.1);
+  --scope-grid-line: rgba(15, 23, 42, 0.038);
+  --code-bg: #f7f9fc;
+  --code-gutter: #eef2f7;
   --code-ink: #0f172a;
 
-  /* Crisp structural hairlines */
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --border-subtle: #edf2f7;
-  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05);
+  /* Crisp structural hairlines (1px solid, no ghost-card wide shadows) */
+  --border: #e1e7ef;
+  --border-strong: #c8d3e0;
+  --border-subtle: #ecf0f5;
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.035);
+  --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.05);
 
-  /* Four-tier Ink Hierarchy (WCAG AA verified on white/off-white) */
-  --ink-primary: #0f172a;
-  --ink-secondary: #334155;
-  --ink-tertiary: #64748b;
-  --ink-muted: #94a3b8;
+  /* Four-tier Ink Hierarchy */
+  --ink-primary: #111927;
+  --ink-secondary: #2e3c4f;
+  --ink-tertiary: #5c6c80;
+  --ink-muted: #8796a8;
 
-  /* Primary Accent: Lithography Cobalt (distinct from competitor green!) */
-  --accent: #1d4ed8;
-  --accent-hover: #1e40af;
-  --accent-soft: rgba(29, 78, 216, 0.09);
-  --accent-ring: rgba(29, 78, 216, 0.28);
-  --accent-ink: #1e40af;
+  /* Single Locked Primary Accent: Deep Prussian Metrology Steel */
+  --accent: #1d3b58;
+  --accent-hover: #152c43;
+  --accent-soft: rgba(29, 59, 88, 0.075);
+  --accent-ring: rgba(29, 59, 88, 0.22);
+  --accent-ink: #17314a;
 
-  /* Wafer Copper (Live energized silicon signal) + Semantic Probes */
-  --copper: #d97706;
-  --copper-bright: #f59e0b;
-  --copper-dim: rgba(217, 119, 6, 0.12);
-  --copper-ring: rgba(217, 119, 6, 0.36);
+  /* Semantic Hardware Signal Probes (Used strictly for live wire/LED states) */
+  --copper: #b8660b;
+  --copper-bright: #d97706;
+  --copper-dim: rgba(184, 102, 11, 0.1);
+  --copper-ring: rgba(184, 102, 11, 0.26);
 
-  --signal-hi: #059669;
+  --signal-hi: #166544;
   --signal-hi-bright: #10b981;
-  --signal-hi-dim: rgba(5, 150, 105, 0.11);
-  --signal-hi-ring: rgba(5, 150, 105, 0.32);
+  --signal-hi-dim: rgba(22, 101, 68, 0.09);
+  --signal-hi-ring: rgba(22, 101, 68, 0.24);
 
   --signal-lo: #475569;
-  --signal-ref: #0284c7;
-  --signal-ref-dim: rgba(2, 132, 199, 0.1);
-  --fault: #dc2626;
-  --fault-dim: rgba(220, 38, 38, 0.1);
+  --signal-ref: #1c5d85;
+  --signal-ref-dim: rgba(28, 93, 133, 0.09);
+  --fault: #b91c1c;
+  --fault-dim: rgba(185, 28, 28, 0.09);
+
+  /* Compat aliases for inner views */
+  --bg-tint-cobalt: var(--bg-tint-primary);
+  --bg-tint-emerald: var(--bg-tint-ok);
 
   /* Typography */
-  --font-display: 'Space Grotesk', 'IBM Plex Sans', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-display: 'IBM Plex Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-sans: 'IBM Plex Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Unified Corner Radius System */
+  /* Disciplined Industrial Corner Radius Scale */
   --r-xs: 4px;
   --r-sm: 6px;
-  --r-md: 10px;
-  --r-lg: 12px;
+  --r-md: 8px;
+  --r-lg: 10px;
 
-  /* Motion */
+  /* Motion (< 220ms strong ease-out) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --dur-fast: 140ms;
-  --dur-med: 210ms;
+  --dur-fast: 130ms;
+  --dur-med: 190ms;
 }
 
-/* Optional Darkroom Lab Mode (1-click switch for engineers who prefer dark UI) */
+/* Optional Darkroom Metrology Mode */
 [data-theme='dark'] {
-  --bg-canvas: #090c12;
-  --bg-surface: #111620;
-  --bg-subtle: #161d2a;
-  --bg-hover: #1a2232;
-  --bg-tint-cobalt: rgba(59, 130, 246, 0.12);
-  --bg-tint-copper: rgba(245, 158, 11, 0.12);
-  --bg-tint-emerald: rgba(16, 185, 129, 0.12);
-  --bg-tint-fault: rgba(244, 63, 94, 0.12);
+  --bg-canvas: #0b0f16;
+  --bg-surface: #121822;
+  --bg-subtle: #18202d;
+  --bg-hover: #1d2736;
 
-  --scope-bg: #06090f;
-  --scope-bezel: #0d121c;
+  --bg-tint-primary: rgba(71, 133, 194, 0.13);
+  --bg-tint-slate: rgba(148, 163, 184, 0.09);
+  --bg-tint-ok: rgba(16, 185, 129, 0.12);
+  --bg-tint-copper: rgba(245, 158, 11, 0.12);
+  --bg-tint-fault: rgba(239, 68, 68, 0.12);
+
+  --portal-grid-bg: #0e141e;
+  --portal-grid-line: rgba(148, 163, 184, 0.06);
+
+  --scope-bg: #080c12;
+  --scope-bezel: #0f1520;
   --scope-border: rgba(255, 255, 255, 0.1);
-  --scope-ink: #eef2f6;
-  --scope-muted: #7d8ba0;
-  --scope-grid-dot: rgba(255, 255, 255, 0.09);
+  --scope-ink: #e8eef5;
+  --scope-muted: #8494a9;
+  --scope-grid-dot: rgba(255, 255, 255, 0.08);
   --scope-grid-line: rgba(255, 255, 255, 0.028);
-  --code-bg: #070b12;
-  --code-gutter: #0d131f;
+  --code-bg: #090d14;
+  --code-gutter: #0f1622;
   --code-ink: #e2e8f0;
 
-  --border: rgba(255, 255, 255, 0.08);
+  --border: rgba(255, 255, 255, 0.085);
   --border-strong: rgba(255, 255, 255, 0.16);
   --border-subtle: rgba(255, 255, 255, 0.05);
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35);
 
-  --ink-primary: #eef2f6;
-  --ink-secondary: #b0bccb;
-  --ink-tertiary: #7d8ba0;
-  --ink-muted: #556275;
+  --ink-primary: #edf2f7;
+  --ink-secondary: #b6c2d1;
+  --ink-tertiary: #8493a6;
+  --ink-muted: #5d6b7e;
 
-  --accent: #3b82f6;
-  --accent-hover: #60a5fa;
-  --accent-soft: rgba(59, 130, 246, 0.16);
-  --accent-ring: rgba(59, 130, 246, 0.38);
-  --accent-ink: #93c5fd;
+  --accent: #3d7ab8;
+  --accent-hover: #528ec9;
+  --accent-soft: rgba(61, 122, 184, 0.16);
+  --accent-ring: rgba(61, 122, 184, 0.35);
+  --accent-ink: #9cc4ec;
 
-  --copper: #f0a500;
-  --copper-bright: #ffb81c;
-  --copper-dim: rgba(240, 165, 0, 0.15);
-  --copper-ring: rgba(240, 165, 0, 0.42);
+  --copper: #e59819;
+  --copper-bright: #f59e0b;
+  --copper-dim: rgba(229, 152, 25, 0.14);
+  --copper-ring: rgba(229, 152, 25, 0.36);
 
-  --signal-hi: #10b981;
+  --signal-hi: #1fa971;
   --signal-hi-bright: #34d399;
-  --signal-hi-dim: rgba(16, 185, 129, 0.15);
-  --signal-hi-ring: rgba(16, 185, 129, 0.36);
+  --signal-hi-dim: rgba(31, 169, 113, 0.14);
+  --signal-hi-ring: rgba(31, 169, 113, 0.32);
 
   --signal-ref: #38bdf8;
   --signal-ref-dim: rgba(56, 189, 248, 0.14);
-  --fault: #f43f5e;
-  --fault-dim: rgba(244, 63, 94, 0.15);
+  --fault: #f87171;
+  --fault-dim: rgba(248, 113, 113, 0.15);
 }
 
 *,
@@ -139,15 +156,30 @@
   box-sizing: border-box;
 }
 
-html,
+html {
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Automatic high-DPI / zoomed-laptop proportional density adaptation:
+   When browser/OS zoom shrinks logical width into 680px..1080px on desktop/laptop,
+   tighten base scale slightly instead of tearing down the 3-column workbench! */
+@media (min-width: 680px) and (max-width: 1120px) {
+  html {
+    font-size: 12px;
+  }
+}
+
 body {
   margin: 0;
   padding: 0;
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
   font-family: var(--font-sans);
-  font-size: 13.5px;
-  line-height: 1.5;
+  font-size: 1rem;
+  line-height: 1.48;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: clip;
@@ -178,8 +210,8 @@ pre,
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
@@ -187,12 +219,12 @@ pre,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.28);
+  background: rgba(100, 116, 139, 0.24);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.46);
+  background: rgba(100, 116, 139, 0.42);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,14 +1,17 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  Activity,
-  ArrowRight,
-  Code2,
-  Coins,
+  BarChart3,
+  BookOpen,
   Cpu,
+  FileCode2,
   Layers,
   Loader2,
+  Maximize2,
+  Plus,
   Search,
+  Server,
   ShieldCheck,
+  Sliders,
 } from 'lucide-react';
 import { CURATED_XLAYER_CIRCUITS, NetworkSealReport } from '../engine/xlayerRpc';
 import { I18N, Lang } from '../i18n';
@@ -26,11 +29,13 @@ interface SiliconCatalogProps {
   onOpenCompiler: () => void;
 }
 
-const CHIP_ART_MAP: Record<string, string> = {
-  '0-1': '/art/chip-xor.jpg',
-  '1-1': '/art/chip-oscillator.jpg',
-  '2-1': '/art/chip-compact.jpg',
-  '476-1': '/art/chip-tapegate.jpg',
+type FilterTab = 'all' | 'comb' | 'seq' | 'deweb';
+
+const CHIP_ART_MAP: Record<string, { src: string; pos?: string }> = {
+  '0-1': { src: '/art/chip-xor.jpg', pos: 'center 46%' },
+  '1-1': { src: '/art/chip-oscillator.jpg', pos: 'center 46%' },
+  '2-1': { src: '/art/chip-compact.jpg', pos: 'center 26%' },
+  '476-1': { src: '/art/chip-tapegate.jpg', pos: 'center 46%' },
 };
 
 export const SiliconCatalog: React.FC<SiliconCatalogProps> = ({
@@ -46,144 +51,202 @@ export const SiliconCatalog: React.FC<SiliconCatalogProps> = ({
   onOpenCompiler,
 }) => {
   const t = I18N[lang];
+  const [filter, setFilter] = useState<FilterTab>('all');
+
+  const filteredCircuits = useMemo(() => {
+    if (filter === 'all') return CURATED_XLAYER_CIRCUITS;
+    return CURATED_XLAYER_CIRCUITS.filter((c) => {
+      const key = `${c.cpuIndex}-${c.circuitId}`;
+      const meta = t.chipCards[key];
+      if (!meta) return true;
+      if (filter === 'comb') return meta.category === 'comb' || key === '0-1';
+      if (filter === 'seq') return meta.category === 'seq';
+      return meta.category === 'deweb';
+    });
+  }, [filter, t.chipCards]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-      {/* Editorial Cleanroom Hero */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
+      {/* Cleanroom Editorial Hero */}
       <div className="catalog-hero">
-        <div style={{ minWidth: 0, flex: '1 1 360px' }}>
+        <div style={{ minWidth: 0 }}>
           <h1 className="hero-h1">{t.catalogTitle}</h1>
           <p className="hero-sub">{t.catalogSub}</p>
         </div>
-        <button type="button" className="btn btn-secondary" onClick={onOpenCompiler}>
-          <Code2 size={14} /> {t.catalogTemplatesBtn}
+        <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenCompiler}>
+          <BookOpen size={12} /> {t.catalogTemplatesBtn}
         </button>
       </div>
 
-      {/* Live Onchain Address Lookup Bar */}
+      {/* Prominent Specification Search Bar */}
       <form className="hero-search-bar" onSubmit={onSubmitQuery}>
-        <Search size={15} color="var(--ink-tertiary)" style={{ flexShrink: 0 }} />
+        <Search size={14} color="var(--ink-tertiary)" style={{ flexShrink: 0 }} />
         <input
-          aria-label="Search X Layer circuit"
+          aria-label="Search X Layer TAP-02 silicon"
           value={queryInput}
           onChange={(e) => onChangeQuery(e.target.value)}
           placeholder={t.catalogSearchPlaceholder}
         />
-        <button type="submit" className="btn btn-primary btn-sm" disabled={loadingCircuit}>
-          {loadingCircuit ? <Loader2 size={13} className="spin" /> : <Activity size={13} />}
+        <button type="submit" className="hero-search-submit" disabled={loadingCircuit}>
+          {loadingCircuit && <Loader2 size={12} className="spin" />}
           {t.catalogSearchBtn}
         </button>
       </form>
 
-      {/* 3 Live Mainnet KPI Cards (100% real data from OKX X Layer) */}
+      {/* 3 Calm Tinted Metrology Metric Cards (Zero traffic-light rainbow) */}
       <div className="kpi-row-3">
-        <div className="kpi-card cobalt">
-          <div className="kpi-icon-box" style={{ color: 'var(--accent)' }}>
-            <Cpu size={16} />
+        <div className="kpi-card primary-tint">
+          <div className="kpi-icon-box">
+            <Server size={14} />
           </div>
           <div style={{ minWidth: 0 }}>
             <div className="kpi-label">{t.kpiCpus}</div>
-            <div className="kpi-val tabular">{seal ? seal.cpuCount.toLocaleString() : '478'}</div>
+            <div className="kpi-val tabular">
+              <span>{seal ? seal.cpuCount.toLocaleString() : '478'}</span>
+              <span className="kpi-unit">{t.kpiCpusUnit}</span>
+            </div>
           </div>
         </div>
 
-        <div className="kpi-card emerald">
-          <div className="kpi-icon-box" style={{ color: 'var(--signal-hi)' }}>
-            <Layers size={16} />
+        <div className="kpi-card">
+          <div className="kpi-icon-box">
+            <Layers size={14} />
           </div>
           <div style={{ minWidth: 0 }}>
             <div className="kpi-label">{t.kpiBlock}</div>
-            <div className="kpi-val tabular" style={{ fontSize: '15.5px' }}>
-              {seal ? `#${seal.consensus.pinnedBlock.toLocaleString()}` : '...'}
+            <div className="kpi-val tabular" style={{ fontSize: '15px' }}>
+              {seal ? `#${seal.consensus.pinnedBlock.toLocaleString()}` : '#77,509,687'}
             </div>
           </div>
         </div>
 
-        <div className="kpi-card copper">
-          <div className="kpi-icon-box" style={{ color: 'var(--copper)' }}>
-            <Coins size={16} />
+        <div className="kpi-card">
+          <div className="kpi-icon-box">
+            <FileCode2 size={14} />
           </div>
           <div style={{ minWidth: 0 }}>
             <div className="kpi-label">{t.kpiFee}</div>
-            <div className="kpi-val tabular" style={{ fontSize: '15.5px' }}>
-              {liveFeeOkb ? `${liveFeeOkb} OKB` : '0.0013 OKB'}
-            </div>
+            <span className="kpi-code-chip tabular">
+              TAP-02 / {liveFeeOkb ? `${liveFeeOkb} OKB` : '0.0013 OKB'}
+            </span>
           </div>
         </div>
       </div>
 
-      {/* 2x2 Featured Live X Layer Silicon Showcase Cards */}
+      {/* Category Filter Sub-Tabs + Secondary Action */}
+      <div className="catalog-subbar">
+        <div className="subtab-group" role="tablist" aria-label="Silicon category filter">
+          {(
+            [
+              { id: 'all', label: t.subtabAll },
+              { id: 'comb', label: t.subtabComb },
+              { id: 'seq', label: t.subtabSeq },
+              { id: 'deweb', label: t.subtabDeweb },
+            ] as Array<{ id: FilterTab; label: string }>
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={filter === item.id}
+              className={`subtab-btn ${filter === item.id ? 'active' : ''}`}
+              onClick={() => setFilter(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          style={{ marginBottom: '4px' }}
+          onClick={onOpenCompiler}
+        >
+          <Plus size={12} /> {t.registerChipBtn.replace(/^\+\s*/, '')}
+        </button>
+      </div>
+
+      {/* Compact 2x2 Industrial Wafer Prober Workstation Cards */}
       <div className="chip-card-grid">
-        {CURATED_XLAYER_CIRCUITS.map((c) => {
+        {filteredCircuits.map((c) => {
           const key = `${c.cpuIndex}-${c.circuitId}`;
           const meta = t.chipCards[key];
-          const artSrc = CHIP_ART_MAP[key];
+          const art = CHIP_ART_MAP[key] ?? { src: '/art/chip-xor.jpg', pos: 'center' };
           const canonical = `${c.circuitId}.2.${c.cpuIndex}.tape`;
           const isSelected = activeCanonicalName === canonical;
 
           return (
             <article key={key} className={`chip-showcase-card ${isSelected ? 'selected' : ''}`}>
               <div className="chip-card-top">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-                  <Cpu size={13} color="var(--accent)" style={{ flexShrink: 0 }} />
-                  <span className="mono" style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--ink-primary)' }}>
-                    CPU #{c.cpuIndex}
+                <span className="chip-station-name">
+                  <Server size={12} color="var(--ink-tertiary)" style={{ flexShrink: 0 }} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {meta?.station ?? `CPU #${c.cpuIndex}`}
                   </span>
-                  <span className="mono" style={{ fontSize: '11px', color: 'var(--ink-tertiary)' }}>
-                    tape://{canonical}
-                  </span>
-                </div>
+                </span>
                 <span className="badge badge-ok">
                   <span className="live-dot" />
-                  X Layer
+                  {meta?.status ?? 'Live'}
                 </span>
               </div>
 
               <div className="chip-card-media">
-                <img src={artSrc} alt={meta?.name ?? c.cpuName} loading="lazy" />
+                <img
+                  src={art.src}
+                  alt={meta?.name ?? c.cpuName}
+                  style={{ objectPosition: art.pos }}
+                  loading="lazy"
+                />
               </div>
 
               <div className="chip-card-body">
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                <div className="chip-title-row">
+                  <Cpu size={14} className="chip-title-icon" />
+                  <div style={{ minWidth: 0 }}>
                     <h2 className="chip-card-title">{meta?.name ?? `${c.cpuName} #${c.circuitId}`}</h2>
-                    <span className="badge badge-cobalt">{meta?.badge ?? c.tag}</span>
+                    <p className="chip-card-desc">{meta?.desc ?? c.summary}</p>
                   </div>
-                  <p className="chip-card-desc">{meta?.desc ?? c.summary}</p>
                 </div>
 
                 <div className="chip-card-specs">
                   <div className="chip-spec-col">
-                    <span className="chip-spec-k">{lang === 'zh' ? '硬件规模' : 'Architecture'}</span>
-                    <span className="chip-spec-v">{meta?.arch ?? c.tag}</span>
+                    <span className="chip-spec-k">
+                      <BarChart3 size={10} /> {t.specColScale}
+                    </span>
+                    <span className="chip-spec-v tabular">{meta?.gates ?? c.tag}</span>
                   </div>
                   <div className="chip-spec-col">
-                    <span className="chip-spec-k">{lang === 'zh' ? '核心特性' : 'Capability'}</span>
-                    <span className="chip-spec-v">{meta?.feature ?? 'TAP-02'}</span>
+                    <span className="chip-spec-k">
+                      <FileCode2 size={10} /> {t.specColStandard}
+                    </span>
+                    <span className="chip-spec-pill">{meta?.specCode ?? canonical}</span>
                   </div>
                   <div className="chip-spec-col">
-                    <span className="chip-spec-k">{lang === 'zh' ? '合约标准' : 'Protocol'}</span>
-                    <span className="chip-spec-v">TAP-02 PASS</span>
+                    <span className="chip-spec-k">
+                      <Sliders size={10} /> {t.specColAdapter}
+                    </span>
+                    <span className="chip-spec-v">{meta?.capability ?? 'TAP-02'}</span>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '7px', marginTop: 'auto', paddingTop: '4px' }}>
+                <div className="chip-card-actions">
                   <button
                     type="button"
-                    className="btn btn-primary btn-sm"
-                    style={{ flex: 1 }}
+                    className="btn-card-inspect"
                     disabled={loadingCircuit}
                     onClick={() => onInspectChip(c.cpuIndex, c.circuitId, false)}
                   >
-                    {t.catalogOpenScope} <ArrowRight size={12} />
+                    <Maximize2 size={11} /> {t.catalogOpenScope}
                   </button>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
+                    style={{ height: '30px' }}
                     disabled={loadingCircuit}
                     onClick={() => onInspectChip(c.cpuIndex, c.circuitId, true)}
                   >
-                    <ShieldCheck size={12} /> {t.catalogVerifyNow}
+                    <ShieldCheck size={11} /> {t.catalogVerifyNow}
                   </button>
                 </div>
               </div>

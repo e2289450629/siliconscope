@@ -508,7 +508,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
             const dimmed = selectedSignal !== null && !highlighted;
             const stroke = highlighted
               ? isLight
-                ? '#1d4ed8'
+                ? '#1d3b58'
                 : '#ffffff'
               : e.isFeedback
               ? val
@@ -538,7 +538,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                     stroke={
                       highlighted
                         ? isLight
-                          ? 'rgba(29,78,216,0.2)'
+                          ? 'rgba(29,59,88,0.22)'
                           : 'rgba(255,255,255,0.22)'
                         : isLight
                         ? 'rgba(217,119,6,0.18)'
@@ -601,7 +601,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
               fill = '#fffdf7';
             }
 
-            if (isSelected) border = isLight ? '#1d4ed8' : '#ffffff';
+            if (isSelected) border = isLight ? '#1d3b58' : '#ffffff';
 
             const labelFill = isLight ? '#0f172a' : '#eef2f6';
             const subFill = isDrillableRef

@@ -269,7 +269,7 @@ export const WaveformOscilloscope: React.FC<WaveformOscilloscopeProps> = ({
                     stroke={
                       isLatest
                         ? isLight
-                          ? 'rgba(29,78,216,0.35)'
+                          ? 'rgba(29,59,88,0.32)'
                           : 'rgba(240,165,0,0.28)'
                         : isLight
                         ? 'rgba(15,23,42,0.06)'
@@ -281,7 +281,7 @@ export const WaveformOscilloscope: React.FC<WaveformOscilloscopeProps> = ({
                     x={x + stepW / 2}
                     y={11}
                     textAnchor="middle"
-                    fill={isLatest ? (isLight ? '#1d4ed8' : '#f0a500') : isLight ? '#64748b' : '#586578'}
+                    fill={isLatest ? (isLight ? '#1d3b58' : '#f0a500') : isLight ? '#64748b' : '#586578'}
                     fontSize="9"
                     fontFamily="IBM Plex Mono, monospace"
                     fontWeight={isLatest ? '700' : '500'}
