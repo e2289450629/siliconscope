@@ -246,13 +246,13 @@ export const QuickGuideModal: React.FC<QuickGuideModalProps> = ({ lang, onClose,
       ? [
           {
             n: '01',
-            t: '发现真实链上芯片',
-            d: '在「硅片能力目录」浏览 4 块代表性 OKX X Layer 主网真实芯片，或在顶部搜索栏输入任意 tape:// 地址。',
+            t: '载入真实链上晶圆网表',
+            d: '在左侧「X Layer 链上晶圆样本槽」点选 4 块代表性处理器芯片，或在顶部地址框输入任意 tape:// 标识定位。',
           },
           {
             n: '02',
-            t: '透视电路、拨开关与查真值表',
-            d: '进入「电路透视室」，可直接点击电路图中的输入引脚、右侧物理拨码开关或下方完备真值表任意一行，实时看铜金电流流动；含蓝色 REF 节点可点击钻入内部子芯片。',
+            t: '交互引脚激励、波形与真值表',
+            d: '在「晶圆与门级总控台」直接点击蓝图电路输入引脚、右侧拨码开关或下方完备真值表任意行，实时驱动铜金电流；遇到蓝色 REF 节点可点击钻入子电路。',
           },
           {
             n: '03',
@@ -305,7 +305,7 @@ export const QuickGuideModal: React.FC<QuickGuideModalProps> = ({ lang, onClose,
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <BookOpen size={16} color="var(--accent)" />
             <h2 className="modal-title">
-              {lang === 'zh' ? 'SiliconScope 使用指南（5 步完整闭环）' : 'SiliconScope User Guide (5-Step Flow)'}
+              {lang === 'zh' ? 'SiliconScope 操作手册' : 'SiliconScope Instrument Manual'}
             </h2>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">

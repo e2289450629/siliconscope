@@ -1,358 +1,6 @@
-/* SiliconScope 3.0 - Industrial Semiconductor Probe & Verification Platform */
+/* SiliconScope - Precision Cleanroom Semiconductor EDA & Wafer Logic Analyzer */
 
-/* ==========================================================================
-   1. SPLIT-SCREEN PRODUCT PORTAL (Fig 4 Counterpart - Architectural Gateway)
-   ========================================================================== */
-.portal-shell {
-  min-height: 100dvh;
-  display: grid;
-  grid-template-columns: minmax(380px, 0.96fr) minmax(400px, 1.04fr);
-  background: var(--bg-surface);
-  color: var(--ink-primary);
-}
-
-.portal-left {
-  background: var(--bg-surface);
-  border-right: 1px solid var(--border);
-  padding: 12px 26px 14px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.portal-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.portal-doc-pill {
-  appearance: none;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  color: var(--ink-secondary);
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  text-decoration: none;
-  transition: background var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out);
-}
-
-.portal-doc-pill:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-strong);
-  color: var(--ink-primary);
-}
-
-.portal-doc-tag {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 600;
-  padding: 1px 4px;
-  border-radius: 3px;
-  background: var(--bg-subtle);
-  color: var(--ink-tertiary);
-}
-
-.portal-form-column {
-  width: 100%;
-  max-width: 372px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.portal-brand-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.portal-mark {
-  width: 30px;
-  height: 30px;
-  border-radius: var(--r-sm);
-  background: var(--accent);
-  color: #ffffff;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.portal-brand-text {
-  font-family: var(--font-display);
-  font-size: 21px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  color: var(--ink-primary);
-  line-height: 1.1;
-}
-
-.portal-brand-sub {
-  margin-top: 3px;
-  font-size: 11.5px;
-  color: var(--ink-tertiary);
-}
-
-.portal-headline {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: clamp(20px, 2vw, 25px);
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.22;
-  color: var(--ink-primary);
-}
-
-.portal-lead {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--ink-tertiary);
-  line-height: 1.45;
-}
-
-/* Crisp Underline Entry Mode Tabs */
-.portal-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-bottom: 1px solid var(--border);
-}
-
-.portal-tab {
-  appearance: none;
-  border: none;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-  background: transparent;
-  padding: 8px 4px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ink-tertiary);
-  cursor: pointer;
-  text-align: center;
-  transition: color var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out);
-}
-
-.portal-tab:hover {
-  color: var(--ink-primary);
-}
-
-.portal-tab.active {
-  color: var(--accent-ink);
-  border-bottom-color: var(--accent);
-  font-weight: 600;
-}
-
-.portal-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.portal-divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 11px;
-  color: var(--ink-muted);
-}
-
-.portal-divider::before,
-.portal-divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--border);
-}
-
-.portal-sandbox-btn {
-  appearance: none;
-  width: 100%;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: var(--r-sm);
-  background: var(--bg-tint-primary);
-  border: 1px solid var(--accent-ring);
-  color: var(--accent-ink);
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  transition: background var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
-}
-
-.portal-sandbox-btn:hover {
-  background: #e2ecf6;
-  border-color: var(--accent);
-}
-
-[data-theme='dark'] .portal-sandbox-btn:hover {
-  background: rgba(71, 133, 194, 0.22);
-}
-
-.portal-sandbox-btn:active {
-  transform: scale(0.98);
-}
-
-.portal-note {
-  margin: 0;
-  font-size: 11px;
-  color: var(--ink-tertiary);
-  line-height: 1.5;
-  text-align: center;
-}
-
-.portal-text-link {
-  appearance: none;
-  border: none;
-  background: transparent;
-  padding: 2px 6px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--accent-ink);
-  cursor: pointer;
-  align-self: center;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.portal-text-link:hover {
-  text-decoration: underline;
-}
-
-.portal-spec-bar {
-  appearance: none;
-  width: 100%;
-  height: 31px;
-  border-radius: var(--r-sm);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  color: var(--ink-secondary);
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  transition: background var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out);
-}
-
-.portal-spec-bar:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-strong);
-}
-
-.portal-foot-meta {
-  font-size: 11px;
-  color: var(--ink-muted);
-  text-align: center;
-}
-
-/* Right Half: Lithography Architectural Grid + Prober Bench Showcase */
-.portal-right {
-  background-color: var(--portal-grid-bg);
-  background-image:
-    linear-gradient(to right, var(--portal-grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--portal-grid-line) 1px, transparent 1px);
-  background-size: 44px 44px;
-  padding: 28px 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.portal-showcase {
-  width: 100%;
-  max-width: 560px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.portal-kicker-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--ink-secondary);
-}
-
-.portal-kicker-sep {
-  width: 1px;
-  height: 11px;
-  background: var(--border-strong);
-}
-
-.portal-visual-frame {
-  border-radius: var(--r-lg);
-  overflow: hidden;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
-  aspect-ratio: 16 / 9.2;
-}
-
-.portal-visual-frame img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.portal-caption-title {
-  margin: 2px 0 0;
-  font-family: var(--font-display);
-  font-size: clamp(18px, 1.7vw, 22px);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--ink-primary);
-}
-
-.portal-caption-sub {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  color: var(--ink-secondary);
-}
-
-.portal-flow-strip {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--ink-secondary);
-  padding-top: 2px;
-}
-
-.portal-flow-arrow {
-  color: var(--ink-muted);
-}
-
-/* ==========================================================================
-   2. TOP GLOBAL ENTERPRISE HEADER (44px Compact Precision Bar)
-   ========================================================================== */
-.foundry-shell {
+.eda-shell {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -361,25 +9,34 @@
   overflow-x: clip;
 }
 
-.global-header {
-  height: 44px;
-  padding: 0 14px;
+/* ==========================================================================
+   1. DUAL-TIER PRECISION INSTRUMENT COMMAND DECK (Sticky Top 84px)
+   ========================================================================== */
+.eda-chrome {
+  position: sticky;
+  top: 0;
+  z-index: 35;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border);
+}
+
+/* Tier 1: Brand + Inline tape:// Omnibox + Live Quorum & Controls */
+.eda-topbar {
+  height: 46px;
+  padding: 0 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  position: sticky;
-  top: 0;
-  z-index: 30;
+  gap: 12px;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-.header-left {
+.topbar-brand-group {
   display: flex;
   align-items: center;
   gap: 9px;
   min-width: 0;
+  flex-shrink: 0;
 }
 
 .brand-btn {
@@ -392,17 +49,17 @@
   gap: 8px;
   cursor: pointer;
   color: inherit;
-  flex-shrink: 0;
 }
 
-.brand-logo {
-  width: 24px;
-  height: 24px;
+.brand-reticle {
+  width: 25px;
+  height: 25px;
   border-radius: 5px;
   background: var(--accent);
   color: #ffffff;
   display: grid;
   place-items: center;
+  position: relative;
   flex-shrink: 0;
 }
 
@@ -415,23 +72,94 @@
   white-space: nowrap;
 }
 
-.brand-tagline {
+.brand-sub {
   font-size: 11.5px;
   color: var(--ink-tertiary);
   padding-left: 9px;
   border-left: 1px solid var(--border);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.live-chain-pill {
+/* Inline tape:// Instrument Omnibox */
+.eda-omnibox {
+  flex: 0 1 410px;
+  min-width: 190px;
+  height: 30px;
+  padding: 2px 3px 2px 9px;
+  border-radius: var(--r-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: border-color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out);
+}
+
+.eda-omnibox:focus-within {
+  background: var(--bg-surface);
+  border-color: var(--accent);
+}
+
+.eda-omnibox input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-primary);
+}
+
+.eda-omnibox input:focus {
+  outline: none;
+}
+
+.eda-omnibox input::placeholder {
+  color: var(--ink-tertiary);
+}
+
+.omnibox-go {
+  appearance: none;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 4px;
+  border: none;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.omnibox-go:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.omnibox-go:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.quorum-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 4px;
   background: var(--bg-tint-ok);
   border: 1px solid var(--signal-hi-ring);
   color: var(--signal-hi);
@@ -439,10 +167,9 @@
   font-size: 10.5px;
   font-weight: 600;
   white-space: nowrap;
-  flex-shrink: 0;
 }
 
-.live-chain-pill.warn {
+.quorum-pill.warn {
   background: var(--bg-tint-copper);
   border-color: var(--copper-ring);
   color: var(--copper);
@@ -456,18 +183,11 @@
   flex-shrink: 0;
 }
 
-.header-right {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-}
-
-.header-chip-btn {
+.chrome-btn {
   appearance: none;
-  height: 27px;
-  padding: 0 9px;
-  border-radius: var(--r-sm);
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--r-xs);
   background: var(--bg-surface);
   border: 1px solid var(--border);
   color: var(--ink-secondary);
@@ -484,26 +204,20 @@
     transform var(--dur-fast) var(--ease-out);
 }
 
-.header-chip-btn:hover {
+.chrome-btn:hover {
   background: var(--bg-hover);
   border-color: var(--border-strong);
   color: var(--ink-primary);
 }
 
-.header-chip-btn:active {
+.chrome-btn:active {
   transform: scale(0.98);
-}
-
-.header-chip-btn.active {
-  background: var(--accent-soft);
-  border-color: var(--accent-ring);
-  color: var(--accent-ink);
 }
 
 .lang-segmented {
   display: inline-flex;
   padding: 2px;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-xs);
   background: var(--bg-subtle);
   border: 1px solid var(--border);
 }
@@ -512,9 +226,9 @@
   appearance: none;
   border: none;
   background: transparent;
-  padding: 2px 7px;
-  border-radius: 4px;
-  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--ink-tertiary);
   cursor: pointer;
@@ -526,761 +240,461 @@
   color: var(--ink-primary);
 }
 
-/* ==========================================================================
-   3. THREE-COLUMN HIGH-DENSITY ENTERPRISE WORKSPACE (Fig 3 Counterpart)
-      Preserves 3-column desktop frame all the way down to 680px zoomed screens!
-   ========================================================================== */
-.foundry-body {
-  flex: 1;
-  display: grid;
-  grid-template-columns: 186px minmax(0, 1fr) 244px;
-  min-height: calc(100dvh - 44px);
-}
-
-.foundry-body.no-right-rail {
-  grid-template-columns: 186px minmax(0, 1fr);
-}
-
-/* Left Domain Navigation Sidebar */
-.left-rail {
-  background: var(--bg-surface);
-  border-right: 1px solid var(--border);
-  padding: 10px 8px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 12px;
-  position: sticky;
-  top: 44px;
-  height: calc(100dvh - 44px);
-  align-self: start;
-  overflow-y: auto;
-}
-
-.rail-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.rail-item {
-  appearance: none;
-  width: 100%;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--ink-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  padding: 7px 9px;
-  border-radius: var(--r-sm);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  text-align: left;
-  transition: background var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out);
-}
-
-.rail-item-main {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.rail-item-main span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rail-item:hover {
-  background: var(--bg-hover);
-  color: var(--ink-primary);
-}
-
-.rail-item[aria-current='page'] {
-  background: var(--bg-tint-primary);
-  border-color: var(--accent-ring);
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-
-.rail-divider {
-  height: 1px;
-  background: var(--border-subtle);
-  margin: 5px 6px;
-}
-
-.rail-footer {
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.rail-portal-link {
-  appearance: none;
-  border: none;
-  background: transparent;
-  padding: 5px 8px;
-  border-radius: var(--r-xs);
-  color: var(--ink-secondary);
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  text-align: left;
-}
-
-.rail-portal-link:hover {
-  background: var(--bg-hover);
-  color: var(--ink-primary);
-}
-
-.rail-meta {
-  font-size: 10.5px;
-  color: var(--ink-muted);
-  padding: 0 8px;
-}
-
-/* Center Main Canvas */
-.center-canvas {
-  min-width: 0;
-  padding: 10px 16px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-/* Top Session / Target Context Breadcrumb (Matches Fig 3's top strip!) */
-.context-crumb-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 24px;
-  font-size: 11.5px;
-  color: var(--ink-tertiary);
-}
-
-.crumb-trail {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  flex-wrap: wrap;
-}
-
-.crumb-sep {
-  color: var(--ink-muted);
-}
-
-.crumb-code {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  color: var(--ink-secondary);
-}
-
-.crumb-icon-btn {
-  appearance: none;
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  color: var(--ink-tertiary);
-  display: inline-grid;
-  place-items: center;
-  cursor: pointer;
-}
-
-.crumb-icon-btn:hover {
-  color: var(--ink-primary);
-  border-color: var(--border-strong);
-}
-
-/* Airy Hairline Inline Stepper (Zero outer box, zero nested pill-in-pill!) */
-.inline-stepper {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 0;
-  overflow-x: auto;
-}
-
-.step-node {
-  appearance: none;
-  border: none;
-  background: transparent;
-  padding: 2px 3px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--ink-tertiary);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: color var(--dur-fast) var(--ease-out);
-}
-
-.step-node:hover {
-  color: var(--ink-primary);
-}
-
-.step-node.current {
-  color: var(--ink-primary);
-  font-weight: 600;
-}
-
-.step-node.done {
-  color: var(--ink-secondary);
-}
-
-.step-box {
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
-  color: var(--ink-tertiary);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  display: inline-grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.step-node.current .step-box {
-  border-color: var(--accent);
-  background: var(--bg-tint-primary);
-  color: var(--accent-ink);
-}
-
-.step-node.done .step-box {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #ffffff;
-}
-
-.step-line {
-  flex: 1;
-  min-width: 14px;
-  height: 1px;
-  background: var(--border-strong);
-}
-
-/* Right Contextual Specification Rail */
-.right-rail {
-  background: var(--bg-surface);
-  border-left: 1px solid var(--border);
-  padding: 12px 12px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  position: sticky;
-  top: 44px;
-  height: calc(100dvh - 44px);
-  align-self: start;
-  overflow-y: auto;
-}
-
-.guide-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.guide-title {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--ink-primary);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.guide-sub {
-  margin: 0;
-  font-size: 11px;
-  color: var(--ink-tertiary);
-  line-height: 1.42;
-}
-
-.guide-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.guide-card {
-  padding: 8px 9px;
-  border-radius: var(--r-md);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.guide-icon {
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-  background: var(--bg-canvas);
-  border: 1px solid var(--border);
-  display: grid;
-  place-items: center;
-  color: var(--ink-secondary);
-  flex-shrink: 0;
-  margin-top: 1px;
-}
-
-.guide-card-title {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--ink-primary);
-  line-height: 1.3;
-}
-
-.guide-card-desc {
-  font-size: 10.5px;
-  color: var(--ink-tertiary);
-  line-height: 1.4;
-  margin-top: 2px;
-}
-
-.protocol-callout {
-  padding: 9px 10px;
-  border-radius: var(--r-md);
-  background: var(--bg-tint-primary);
-  border: 1px solid var(--accent-ring);
-  font-size: 11px;
-  color: var(--ink-secondary);
-  line-height: 1.45;
-}
-
-.protocol-callout strong {
-  color: var(--accent-ink);
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  margin-bottom: 2px;
-}
-
-/* ==========================================================================
-   4. CATALOG HERO, SEARCH, CALM MONOCHROME METRICS & COMPACT PROBER CARDS
-   ========================================================================== */
-.catalog-hero {
+/* Tier 2: Horizontal EDA Module Mode Deck + Inline Telemetry Strip */
+.eda-modbar {
+  min-height: 38px;
+  padding: 0 16px;
+  background: var(--scope-bezel);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
 
-.hero-h1 {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: clamp(18px, 1.75vw, 22px);
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.22;
-  color: var(--ink-primary);
-}
-
-.hero-sub {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--ink-tertiary);
-}
-
-.hero-search-bar {
+.mod-tabs {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 4px 4px 4px 11px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-md);
-  transition: border-color var(--dur-fast) var(--ease-out);
-}
-
-.hero-search-bar:focus-within {
-  border-color: var(--accent);
-}
-
-.hero-search-bar input {
-  flex: 1;
-  min-width: 0;
-  border: none;
-  background: transparent;
-  font-size: 12px;
-  color: var(--ink-primary);
-}
-
-.hero-search-bar input:focus {
-  outline: none;
-}
-
-.hero-search-bar input::placeholder {
-  color: var(--ink-tertiary);
-}
-
-.hero-search-submit {
-  height: 30px;
-  min-width: 78px;
-  padding: 0 14px;
-  border-radius: var(--r-sm);
-  border: none;
-  background: var(--accent);
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  transition: background var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
-}
-
-.hero-search-submit:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.hero-search-submit:active:not(:disabled) {
-  transform: scale(0.98);
-}
-
-/* 3 Quiet Tinted Metric Cards (Zero traffic-light rainbow!) */
-.kpi-row-3 {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.kpi-card {
-  padding: 9px 11px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--border);
-  background: var(--bg-tint-slate);
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-}
-
-.kpi-card.primary-tint {
-  background: var(--bg-tint-primary);
-  border-color: rgba(29, 59, 88, 0.14);
-}
-
-.kpi-icon-box {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--r-xs);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  color: var(--ink-secondary);
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.kpi-card.primary-tint .kpi-icon-box {
-  color: var(--accent);
-}
-
-.kpi-label {
-  font-size: 10.5px;
-  font-weight: 500;
-  color: var(--ink-tertiary);
-  line-height: 1.2;
-}
-
-.kpi-val {
-  font-family: var(--font-display);
-  font-size: 16.5px;
-  font-weight: 700;
-  color: var(--ink-primary);
-  line-height: 1.22;
-  margin-top: 1px;
-  display: flex;
-  align-items: baseline;
-  gap: 3px;
-}
-
-.kpi-unit {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--ink-tertiary);
-}
-
-.kpi-code-chip {
-  display: inline-block;
-  margin-top: 2px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--ink-primary);
-}
-
-/* Filter Sub-Tabs + Action Row (Matches Fig 3's platform filter strip!) */
-.catalog-subbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 0;
-}
-
-.subtab-group {
-  display: flex;
-  align-items: center;
-  gap: 14px;
+  align-items: stretch;
+  gap: 2px;
   overflow-x: auto;
 }
 
-.subtab-btn {
+.mod-tab {
   appearance: none;
   border: none;
   border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
   background: transparent;
-  padding: 6px 2px 7px;
-  font-size: 12px;
+  padding: 7px 8px 6px;
+  font-size: 11.5px;
   font-weight: 500;
-  color: var(--ink-tertiary);
+  color: var(--ink-secondary);
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   white-space: nowrap;
   transition: color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
     border-color var(--dur-fast) var(--ease-out);
 }
 
-.subtab-btn:hover {
+.mod-tab:hover {
   color: var(--ink-primary);
+  background: rgba(15, 23, 42, 0.03);
 }
 
-.subtab-btn.active {
-  color: var(--ink-primary);
+.mod-tab[aria-current='page'] {
+  color: var(--accent-ink);
   border-bottom-color: var(--accent);
+  background: var(--bg-surface);
   font-weight: 600;
 }
 
-/* Compact 2x2 Industrial Probe Station Cards */
-.chip-card-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.mod-key {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+.mod-tab[aria-current='page'] .mod-key {
+  background: var(--bg-tint-primary);
+  border-color: var(--accent-ring);
+  color: var(--accent-ink);
+}
+
+.modbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.telemetry-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-tertiary);
+}
+
+.telemetry-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.telemetry-item strong {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.telemetry-sep {
+  width: 1px;
+  height: 11px;
+  background: var(--border-strong);
+}
+
+.btn-autotest {
+  appearance: none;
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 4px;
+  background: var(--bg-tint-copper);
+  border: 1px solid var(--copper-ring);
+  color: var(--copper);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.btn-autotest:hover {
+  background: var(--copper-dim);
+}
+
+.btn-autotest:active {
+  transform: scale(0.97);
+}
+
+/* ==========================================================================
+   2. MASTER-DETAIL WAFER & GATE-LEVEL LOGIC BENCH (Tab 1 Default Home)
+   ========================================================================== */
+.eda-workspace {
+  flex: 1;
+  width: 100%;
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: 12px 16px 22px;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
 }
 
-.chip-showcase-card {
+.bench-master-detail {
+  display: grid;
+  grid-template-columns: 318px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+/* Left Pane: Wafer Die Specimen Cassette */
+.wafer-cassette {
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  overflow: hidden;
+  border-radius: var(--r-md);
   display: flex;
   flex-direction: column;
-  transition: border-color var(--dur-fast) var(--ease-out);
+  overflow: hidden;
+  position: sticky;
+  top: 94px;
 }
 
-.chip-showcase-card:hover {
-  border-color: var(--border-strong);
+.cassette-head {
+  padding: 9px 11px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
 }
 
-.chip-showcase-card.selected {
-  border-color: var(--accent);
-}
-
-.chip-card-top {
-  padding: 7px 11px;
-  border-bottom: 1px solid var(--border-subtle);
+.cassette-title-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
 }
 
-.chip-station-name {
+.cassette-title {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-primary);
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-primary);
-  min-width: 0;
 }
 
-.chip-card-media {
-  position: relative;
-  margin: 8px 10px 0;
-  border-radius: var(--r-sm);
-  aspect-ratio: 2.22 / 1;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
+.cassette-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.cassette-filter-pill {
+  appearance: none;
+  height: 23px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--ink-tertiary);
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
+  transition: border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out);
 }
 
-.chip-card-media img {
+.cassette-filter-pill:hover {
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+}
+
+.cassette-filter-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.specimen-list {
+  padding: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.specimen-row {
+  appearance: none;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.specimen-row:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.specimen-row:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.specimen-row.selected {
+  background: var(--bg-tint-primary);
+  border-color: var(--accent);
+}
+
+.specimen-die-thumb {
+  width: 54px;
+  height: 54px;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: #0d1726;
+  flex-shrink: 0;
+}
+
+.specimen-row.selected .specimen-die-thumb {
+  border-color: var(--accent);
+}
+
+.specimen-die-thumb img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 48%;
   display: block;
 }
 
-.chip-card-body {
-  padding: 9px 11px 11px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.specimen-info {
   flex: 1;
-}
-
-.chip-title-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-}
-
-.chip-title-icon {
-  color: var(--accent);
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-.chip-card-title {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ink-primary);
-  line-height: 1.25;
-}
-
-.chip-card-desc {
-  margin: 2px 0 0;
-  font-size: 11px;
-  color: var(--ink-tertiary);
-  line-height: 1.42;
-}
-
-.chip-card-specs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  padding-top: 7px;
-  border-top: 1px solid var(--border-subtle);
-}
-
-.chip-spec-col {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 0;
 }
 
-.chip-spec-k {
-  font-size: 10px;
-  color: var(--ink-tertiary);
-  display: inline-flex;
+.specimen-top-line {
+  display: flex;
   align-items: center;
-  gap: 3px;
+  justify-content: space-between;
+  gap: 6px;
 }
 
-.chip-spec-v {
-  font-size: 11px;
-  font-weight: 600;
+.specimen-name {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
   color: var(--ink-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.chip-spec-pill {
-  display: inline-block;
-  align-self: flex-start;
-  padding: 0 5px;
+.specimen-state-tag {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 5px;
   border-radius: 3px;
   background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--ink-secondary);
+  color: var(--ink-tertiary);
+  flex-shrink: 0;
 }
 
-/* Outlined Calm Card Action Bar (Replaces loud electric-blue full-width block!) */
-.chip-card-actions {
-  display: flex;
-  gap: 6px;
-  margin-top: auto;
-}
-
-.btn-card-inspect {
-  appearance: none;
-  flex: 1;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: var(--r-sm);
-  background: var(--bg-tint-primary);
-  border: 1px solid var(--accent-ring);
-  color: var(--accent-ink);
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  transition: background var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
-}
-
-.btn-card-inspect:hover:not(:disabled) {
+.specimen-state-tag.active {
   background: var(--accent);
-  border-color: var(--accent);
   color: #ffffff;
 }
 
-.btn-card-inspect:active:not(:disabled) {
-  transform: scale(0.98);
+.specimen-arch {
+  font-size: 10.5px;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.specimen-bottom-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 1px;
+}
+
+.specimen-code {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.specimen-cpu {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-muted);
+}
+
+.synth-quick-box {
+  margin: 0 7px 7px;
+  padding: 9px 10px;
+  border-radius: var(--r-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.synth-quick-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.synth-quick-desc {
+  margin: 0;
+  font-size: 10.5px;
+  color: var(--ink-tertiary);
+  line-height: 1.4;
+}
+
+/* Right Pane: Live Gate Blueprint Microscope + Tactile Logic Analyzer */
+.bench-detail {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.die-bezel-bar {
+  padding: 9px 13px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.die-bezel-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.die-bezel-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.die-bezel-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink-primary);
+}
+
+.die-bezel-sub {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-tertiary);
+}
+
+.die-bezel-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Focused Inner Module Container (Tabs 2..6) */
+.eda-module-wrap {
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
 }
 
 /* ==========================================================================
-   5. BUTTONS, BADGES, PANELS & ALERTS
+   3. SHARED SURFACES, BUTTONS, BADGES, SCHEMATIC & OSCILLOSCOPE
    ========================================================================== */
 .btn {
   appearance: none;
-  height: 32px;
-  padding: 0 12px;
+  height: 31px;
+  padding: 0 11px;
   border-radius: var(--r-sm);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
@@ -1346,7 +760,7 @@
 }
 
 .btn-sm {
-  height: 27px;
+  height: 26px;
   padding: 0 9px;
   font-size: 11px;
 }
@@ -1360,7 +774,8 @@
   align-items: center;
   gap: 4px;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 600;
   white-space: nowrap;
@@ -1405,7 +820,7 @@
 .surface-card {
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-md);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -1452,7 +867,7 @@
   appearance: none;
   height: 27px;
   padding: 0 9px;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-xs);
   background: var(--bg-surface);
   border: 1px solid var(--border);
   color: var(--ink-secondary);
@@ -1501,12 +916,9 @@
   color: var(--accent-ink);
 }
 
-/* ==========================================================================
-   6. LIVE CIRCUIT SCOPE, TACTILE DIP SWITCHES & IDE
-   ========================================================================== */
 .lab-split {
   display: grid;
-  grid-template-columns: minmax(0, 1.36fr) minmax(270px, 1fr);
+  grid-template-columns: minmax(0, 1.32fr) minmax(275px, 1fr);
   gap: 10px;
   align-items: start;
 }
@@ -1522,7 +934,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  min-height: 265px;
+  min-height: 310px;
   background-color: var(--scope-bg);
   background-image:
     radial-gradient(var(--scope-grid-dot) 1px, transparent 1px),
@@ -1599,7 +1011,7 @@
   overflow: auto;
   display: flex;
   padding: 6px;
-  min-height: 230px;
+  min-height: 265px;
 }
 
 .schematic-probe-bar {
@@ -2011,14 +1423,7 @@
   margin: 0;
 }
 
-.page-header-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
+.hero-h1,
 .page-title {
   margin: 0;
   font-family: var(--font-display);
@@ -2029,10 +1434,19 @@
   line-height: 1.25;
 }
 
+.hero-sub,
 .page-sub {
   margin: 2px 0 0;
   font-size: 11.5px;
   color: var(--ink-tertiary);
+}
+
+.page-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .truth-row {
@@ -2075,6 +1489,29 @@
 .tier-row-sub {
   font-size: 10.5px;
   color: var(--ink-tertiary);
+  margin-top: 2px;
+}
+
+.guide-card {
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.guide-card-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.guide-card-desc {
+  font-size: 11px;
+  color: var(--ink-tertiary);
+  line-height: 1.45;
   margin-top: 2px;
 }
 
@@ -2273,85 +1710,28 @@
 }
 
 /* ==========================================================================
-   7. PROPORTIONAL HIGH-SCALE ADAPTATION & TRUE MOBILE BREAKPOINT
-      - 680px..1140px (Zoomed Laptops 125%-250%): Keeps clean multi-column
-        workbench intact with compact rail widths! NO broken horizontal nav!
-      - <= 679px (True Smartphone): Clean vertical stack.
+   4. RESPONSIVE ADAPTATION (Compact Laptop -> Tablet -> Smartphone)
    ========================================================================== */
-@media (max-width: 1120px) {
-  .foundry-body {
-    grid-template-columns: 158px minmax(0, 1fr) 210px;
-  }
-  .foundry-body.no-right-rail {
-    grid-template-columns: 158px minmax(0, 1fr);
-  }
-  .brand-tagline {
+@media (max-width: 1140px) {
+  .brand-sub,
+  .telemetry-strip {
     display: none;
   }
-  .portal-shell {
-    grid-template-columns: minmax(320px, 0.95fr) minmax(320px, 1.05fr);
-  }
-  .portal-left {
-    padding: 14px 18px 18px;
-  }
-  .portal-right {
-    padding: 20px 22px;
+  .bench-master-detail {
+    grid-template-columns: 280px minmax(0, 1fr);
   }
 }
 
-@media (max-width: 880px) and (min-width: 660px) {
-  .foundry-body {
-    grid-template-columns: 138px minmax(0, 1fr) 186px;
+@media (max-width: 920px) {
+  .bench-master-detail {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .foundry-body.no-right-rail {
-    grid-template-columns: 138px minmax(0, 1fr);
+  .wafer-cassette {
+    position: static;
   }
-  .center-canvas {
-    padding: 8px 10px 14px;
-    gap: 7px;
-  }
-  .left-rail {
-    padding: 8px 5px;
-  }
-  .rail-item {
-    padding: 6px 6px;
-    font-size: 11px;
-  }
-  .right-rail {
-    padding: 9px 9px 12px;
-  }
-  .header-chip-btn {
-    padding: 0 7px;
-    font-size: 10.5px;
-  }
-  .inline-stepper {
-    gap: 3px;
-  }
-  .step-node {
-    font-size: 10.5px;
-    gap: 4px;
-    padding: 1px 2px;
-  }
-  .step-box {
-    width: 16px;
-    height: 16px;
-    font-size: 9px;
-  }
-  .step-line {
-    min-width: 5px;
-  }
-  .kpi-icon-box {
-    display: none;
-  }
-  .kpi-card {
-    padding: 7px 9px;
-  }
-  .kpi-val {
-    font-size: 14px !important;
-  }
-  .kpi-code-chip {
-    font-size: 10px;
-    padding: 1px 4px;
+  .specimen-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .lab-split,
   .ide-split-clean {
@@ -2359,61 +1739,29 @@
   }
 }
 
-@media (max-width: 659px) {
-  .portal-shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .portal-left {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-    padding: 14px 16px 20px;
-  }
-  .portal-right {
-    padding: 18px 16px 24px;
-  }
-  .foundry-body,
-  .foundry-body.no-right-rail {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .left-rail {
-    position: static;
+@media (max-width: 680px) {
+  .eda-topbar {
     height: auto;
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-    padding: 6px 10px;
-    display: flex;
-    flex-direction: row;
+    padding: 8px 12px;
     flex-wrap: wrap;
-    gap: 4px;
   }
-  .rail-nav {
-    display: contents;
+  .eda-omnibox {
+    order: 3;
+    flex: 1 1 100%;
   }
-  .rail-divider,
-  .rail-chevron,
-  .rail-footer {
+  .quorum-pill,
+  .hide-mobile {
     display: none;
   }
-  .rail-item {
-    width: auto;
-    padding: 5px 8px;
-    font-size: 11px;
+  .eda-modbar {
+    padding: 0 10px;
   }
-  .right-rail {
-    position: static;
-    height: auto;
-    border-left: none;
-    border-top: 1px solid var(--border);
-  }
-  .header-hide-mobile,
-  .live-chain-pill {
+  .mod-key {
     display: none;
   }
-  .kpi-row-3,
-  .chip-card-grid,
-  .lab-split,
-  .ide-split-clean,
-  .spec-pillar-grid {
+  .specimen-list,
+  .spec-pillar-grid,
+  .audit-grid-2 {
     grid-template-columns: minmax(0, 1fr);
   }
   .stat-strip-4 {
@@ -2425,8 +1773,5 @@
   .stat-cell:nth-child(1),
   .stat-cell:nth-child(2) {
     border-bottom: 1px solid var(--border);
-  }
-  .audit-grid-2 {
-    grid-template-columns: minmax(0, 1fr);
   }
 }

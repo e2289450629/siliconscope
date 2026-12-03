@@ -289,7 +289,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
       <div className="page-header-row">
         <div>
           <h1 className="page-title">
-            {lang === 'zh' ? '把数字逻辑规则，实时综合为可上链的 TAP-02 网表' : 'Compile Digital Logic Rules into Canonical TAP-02 Netlists'}
+            {lang === 'zh' ? 'SiliconHDL 门级网表综合与流片预检台' : 'SiliconHDL Gate Synthesis & TapeOut Studio'}
           </h1>
           <p className="page-sub">
             {lang === 'zh'
