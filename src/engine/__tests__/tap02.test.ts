@@ -17,6 +17,7 @@ import {
   fetchOnchainCircuitBundle,
   fetchTapeoutFee,
   parseTapeTarget,
+  parseTapeTargetDetailed,
   simulateTapeoutPreflight,
 } from '../xlayerRpc';
 import { runOnchainEquivalenceAudit } from '../equivalence';
@@ -142,13 +143,44 @@ describe('SiliconHDL Compiler', () => {
     }
   });
 
-  it('parses canonical X Layer tape:// names and shorthands', () => {
+  it('parses canonical X Layer tape:// names and rejects TAP-10 §2.2 violations', () => {
     expect(parseTapeTarget('tape://1.2.476.tape/index.html')).toEqual({ cpuIndex: 476, circuitId: 1n });
     expect(parseTapeTarget('#1@2.1')).toEqual({ cpuIndex: 1, circuitId: 1n });
     expect(parseTapeTarget('0x0565ea48ca41ae559d8d491dbb0a9ec945db551b#1')).toEqual({
       cpuAddress: '0x0565ea48ca41ae559d8d491dbb0a9ec945db551b',
       circuitId: 1n,
     });
+    // Reject circuit #0, leading zeros, and missing area code 2
+    expect(parseTapeTargetDetailed('0.2.0.tape').ok).toBe(false);
+    expect(parseTapeTargetDetailed('01.2.0.tape').ok).toBe(false);
+    expect(parseTapeTargetDetailed('4246.0.tape').ok).toBe(false);
+  });
+
+  it('prunes unreachable dead gates and rejects duplicate next/output or reserved identifiers', () => {
+    const srcWithDeadWires = `
+      input a, b
+      wire dead1 = a ^ b
+      wire dead2 = (a & b) | dead1
+      output y = a & b
+    `;
+    const compiled = compileSiliconHDL(srcWithDeadWires, 'DeadPruneTest');
+    expect(compiled.prunedGates).toBeGreaterThan(0);
+    const root: CircuitDefinition = { nIn: compiled.nIn, nOut: compiled.nOut, netlist: compiled.netlist };
+    expect(evaluateOneBeat(root, [1, 1]).outputs).toEqual([1]);
+    expect(evaluateOneBeat(root, [1, 0]).outputs).toEqual([0]);
+
+    // Reject duplicate next assignment
+    expect(() =>
+      compileSiliconHDL('input a\nlatch q\nnext q = a\nnext q = ~a\noutput y = q')
+    ).toThrow(/Duplicate 'next q'/);
+
+    // Reject duplicate output name
+    expect(() =>
+      compileSiliconHDL('input a\noutput y = a\noutput y = ~a')
+    ).toThrow(/Duplicate output name/);
+
+    // Reject reserved operator identifier
+    expect(() => compileSiliconHDL('input MUX\noutput y = MUX')).toThrow(/reserved/);
   });
 });
 
@@ -201,5 +233,13 @@ describe('Live OKX X Layer Mainnet Integration (Chain ID 196)', () => {
     );
     expect(verifiedFile.sha256Match).toBe(true);
     expect(verifiedFile.size).toBeGreaterThan(0);
+
+    // 6) Enforce ProcessorFactory.isCPU() rejection on non-TapeOut address (TAP-10 not-tapeout)
+    await expect(
+      fetchOnchainCircuitBundle({
+        cpuAddress: '0x000000000000000000000000000000000000dead',
+        circuitId: 1,
+      })
+    ).rejects.toThrow(/not-tapeout/);
   }, 60_000);
 });

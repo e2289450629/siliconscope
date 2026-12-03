@@ -47,6 +47,53 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     const nodes: PositionedNode[] = [];
     const maxInputsShown = Math.min(decoded.nIn, 16);
 
+    // Check whether visible elements reference constant 0 (s0) or constant 1 (s1)
+    let usesConst0 = false;
+    let usesConst1 = false;
+    for (const el of visibleElements) {
+      if (el.op === 'NAND') {
+        if (el.a === 0 || el.b === 0) usesConst0 = true;
+        if (el.a === 1 || el.b === 1) usesConst1 = true;
+      } else if (el.op === 'LATCH') {
+        if (el.d === 0) usesConst0 = true;
+        if (el.d === 1) usesConst1 = true;
+      } else {
+        for (const s of el.ins) {
+          if (s === 0) usesConst0 = true;
+          if (s === 1) usesConst1 = true;
+        }
+      }
+    }
+
+    if (usesConst0) {
+      nodes.push({
+        id: 'const-0',
+        signal: 0,
+        kind: 'INPUT',
+        label: 'CONST 0',
+        sublabel: 's0 (GND)',
+        layer: 0,
+        x: 0,
+        y: 0,
+        inSignals: [],
+        outSignals: [0],
+      });
+    }
+    if (usesConst1) {
+      nodes.push({
+        id: 'const-1',
+        signal: 1,
+        kind: 'INPUT',
+        label: 'CONST 1',
+        sublabel: 's1 (VDD)',
+        layer: 0,
+        x: 0,
+        y: 0,
+        inSignals: [],
+        outSignals: [1],
+      });
+    }
+
     for (let i = 0; i < maxInputsShown; i++) {
       const sig = 2 + i;
       signalLayer.set(sig, 0);
@@ -314,7 +361,17 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
               <g
                 key={n.id}
                 transform={`translate(${n.x}, ${n.y})`}
+                tabIndex={0}
+                role="button"
+                aria-pressed={isSelected}
+                aria-label={`${n.label} (${n.sublabel}), current value ${val}`}
                 onClick={() => setSelectedSignal(isSelected ? null : n.signal)}
+                onKeyDown={(ev) => {
+                  if (ev.key === 'Enter' || ev.key === ' ') {
+                    ev.preventDefault();
+                    setSelectedSignal(isSelected ? null : n.signal);
+                  }
+                }}
                 style={{ cursor: 'pointer' }}
               >
                 <rect

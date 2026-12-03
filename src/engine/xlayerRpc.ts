@@ -600,9 +600,10 @@ export async function fetchNetworkSealReport(customRpcUrl?: string): Promise<Net
  */
 export async function fetchCpuWindow(
   indices: number[],
-  existingConsensus?: ConsensusProof
+  existingConsensus?: ConsensusProof,
+  customRpcUrl?: string
 ): Promise<CpuSummary[]> {
-  const consensus = existingConsensus ?? (await probeDualOperators());
+  const consensus = existingConsensus ?? (await probeDualOperators(customRpcUrl));
   const out = await Promise.all(
     indices.map(async (index) => {
       const addrRes = await ethCall(
@@ -632,12 +633,13 @@ export async function fetchCpuWindow(
  */
 export async function fetchTapeoutFee(
   cpuAddress: string,
-  existingConsensus?: ConsensusProof
+  existingConsensus?: ConsensusProof,
+  customRpcUrl?: string
 ): Promise<{ feeWei: bigint; feeOkb: string; consensus: ConsensusProof }> {
   if (!isValidEvmAddress(cpuAddress)) {
     throw new Error('Invalid X Layer processor contract address (expected 0x + 40 hex chars)');
   }
-  const consensus = existingConsensus ?? (await probeDualOperators());
+  const consensus = existingConsensus ?? (await probeDualOperators(customRpcUrl));
   const res = await ethCall(cpuAddress, SEL.tapeoutFee, consensus);
   const feeWei = decodeAbiUint(res.value, 0);
   return {
@@ -657,12 +659,13 @@ export async function simulateTapeoutPreflight(
   netlist: Uint8Array,
   nIn: number,
   nOut: number,
-  fromAddress?: string
+  fromAddress?: string,
+  customRpcUrl?: string
 ): Promise<TapeoutPreflightResult> {
   if (!isValidEvmAddress(cpuAddress)) {
     throw new Error('Invalid X Layer processor contract address');
   }
-  const { feeWei, feeOkb, consensus } = await fetchTapeoutFee(cpuAddress);
+  const { feeWei, feeOkb, consensus } = await fetchTapeoutFee(cpuAddress, undefined, customRpcUrl);
   const calldata = encodeTapeoutCalldata(netlist, nIn, nOut);
   const liveOp = consensus.operators.find((o) => o.ok);
   if (!liveOp) throw new Error('No live X Layer RPC endpoint available');
@@ -729,12 +732,13 @@ async function computeSha256Hex(bytes: Uint8Array): Promise<string> {
 export async function fetchAndVerifyDewebFile(
   containerAddress: string,
   path: string,
-  existingConsensus?: ConsensusProof
+  existingConsensus?: ConsensusProof,
+  customRpcUrl?: string
 ): Promise<VerifiedDewebFile> {
   if (!isValidEvmAddress(containerAddress)) {
     throw new Error('Invalid ERC-6551 container address');
   }
-  let consensus = existingConsensus ?? (await probeDualOperators());
+  let consensus = existingConsensus ?? (await probeDualOperators(customRpcUrl));
   const siteReg = XLAYER_CONFIG.contracts.siteRegistry;
   const encPath = encodeStringArg(path);
 
@@ -817,29 +821,100 @@ export async function fetchAndVerifyDewebFile(
   };
 }
 
+export type ParsedTapeTargetResult =
+  | { ok: true; target: { cpuIndex?: number; cpuAddress?: string; circuitId: bigint } }
+  | { ok: false; error: string };
+
 /**
- * Parse user input like "1.2.1.tape", "#1@2.1", "cpu=1 id=1", or "0x...#1".
+ * Validate and parse user input strictly against TAP-10 §2.2 X Layer naming rules:
+ * - Canonical: "<#ID>.2.<cpuIndex>.tape" (#ID >= 1, cpuIndex >= 0, no leading zeros)
+ * - Shorthand: "#<ID>@2.<cpuIndex>"
+ * - Contract:  "0x<40-hex>#<ID>"
  */
+export function parseTapeTargetDetailed(input: string): ParsedTapeTargetResult {
+  const trimmed = input
+    .trim()
+    .replace(/^web\+tape:\/\//i, '')
+    .replace(/^tape:\/\//i, '')
+    .replace(/\/.*$/, '');
+
+  if (!trimmed) {
+    return { ok: false, error: 'Enter an X Layer circuit name such as "1.2.0.tape" or "#1@2.1".' };
+  }
+
+  // Detect BNB-style 2-segment name missing X Layer area code 2 (e.g. "4246.0.tape")
+  if (/^\d+\.\d+\.tape$/i.test(trimmed)) {
+    return {
+      ok: false,
+      error: 'Missing X Layer area code "2": on X Layer, write "<circuitId>.2.<cpuIndex>.tape" (e.g. "1.2.0.tape").',
+    };
+  }
+
+  const mTape = trimmed.match(/^(\d+)\.2\.(\d+)(?:\.tape)?$/i);
+  if (mTape) {
+    const [, idStr, cpuStr] = mTape;
+    if ((idStr.length > 1 && idStr.startsWith('0')) || (cpuStr.length > 1 && cpuStr.startsWith('0'))) {
+      return { ok: false, error: 'TAP-10 §2.2 forbids leading zeros in canonical .tape names.' };
+    }
+    const cid = BigInt(idStr);
+    if (cid < 1n) {
+      return { ok: false, error: 'TAP-10 §2.2: Circuit #ID starts at 1 (there is no circuit #0).' };
+    }
+    return { ok: true, target: { circuitId: cid, cpuIndex: Number(cpuStr) } };
+  }
+
+  const mShort = trimmed.match(/^#?(\d+)@2\.(\d+)$/);
+  if (mShort) {
+    const [, idStr, cpuStr] = mShort;
+    if ((idStr.length > 1 && idStr.startsWith('0')) || (cpuStr.length > 1 && cpuStr.startsWith('0'))) {
+      return { ok: false, error: 'TAP-10 §2.2 forbids leading zeros in shorthand circuit names.' };
+    }
+    const cid = BigInt(idStr);
+    if (cid < 1n) {
+      return { ok: false, error: 'TAP-10 §2.2: Circuit #ID starts at 1 (there is no circuit #0).' };
+    }
+    return { ok: true, target: { circuitId: cid, cpuIndex: Number(cpuStr) } };
+  }
+
+  const mAddr = trimmed.match(/^(0x[a-fA-F0-9]{40})[#:\s]+(\d+)$/);
+  if (mAddr) {
+    const cid = BigInt(mAddr[2]);
+    if (cid < 1n) {
+      return { ok: false, error: 'TAP-02 §1: Circuit #ID starts at 1 (there is no circuit #0).' };
+    }
+    return { ok: true, target: { cpuAddress: mAddr[1].toLowerCase(), circuitId: cid } };
+  }
+
+  return {
+    ok: false,
+    error: 'Use X Layer format: "<circuitId>.2.<cpuIndex>.tape", "#1@2.0", or "0xContract#1".',
+  };
+}
+
 export function parseTapeTarget(
   input: string
 ): { cpuIndex?: number; cpuAddress?: string; circuitId: bigint } | null {
-  const trimmed = input.trim().replace(/^web\+tape:\/\//i, '').replace(/^tape:\/\//i, '').replace(/\/.*$/, '');
-  // Canonical X Layer format: <#ID>.2.<cpuIndex>.tape
-  const mTape = trimmed.match(/^(\d+)\.2\.(\d+)(?:\.tape)?$/i);
-  if (mTape) {
-    return { circuitId: BigInt(mTape[1]), cpuIndex: Number(mTape[2]) };
-  }
-  // Shorthand #ID@2.cpuIndex
-  const mShort = trimmed.match(/^#?(\d+)@2\.(\d+)$/);
-  if (mShort) {
-    return { circuitId: BigInt(mShort[1]), cpuIndex: Number(mShort[2]) };
-  }
-  // Direct contract#id
-  const mAddr = trimmed.match(/^(0x[a-fA-F0-9]{40})[#:\s]+(\d+)$/);
-  if (mAddr) {
-    return { cpuAddress: mAddr[1].toLowerCase(), circuitId: BigInt(mAddr[2]) };
-  }
-  return null;
+  const res = parseTapeTargetDetailed(input);
+  return res.ok ? res.target : null;
+}
+
+/**
+ * Verify via ProcessorFactory.isCPU(address) that an address is an authentic TapeOut processor
+ * deployed by the X Layer Factory (enforces TAP-02 §3.6 & TAP-10 §3.3).
+ */
+export async function verifyIsRegisteredCpu(
+  cpuAddress: string,
+  consensus: ConsensusProof
+): Promise<{ isCpu: boolean; consensus: ConsensusProof }> {
+  const res = await ethCall(
+    XLAYER_CONFIG.contracts.factory,
+    SEL.isCPU + padAddress(cpuAddress),
+    consensus
+  );
+  return {
+    isCpu: decodeAbiUint(res.value, 0) !== 0n,
+    consensus: res.consensus,
+  };
 }
 
 /**
@@ -850,14 +925,26 @@ export async function fetchOnchainCircuitBundle(
   target: { cpuIndex?: number; cpuAddress?: string; circuitId: bigint | number },
   customRpcUrl?: string
 ): Promise<OnchainCircuitBundle> {
-  let consensus = await probeDualOperators(customRpcUrl);
   const circuitId = BigInt(target.circuitId);
+  if (circuitId < 1n) {
+    throw new Error('TAP-02 §1: Circuit #ID must be >= 1.');
+  }
 
+  let consensus = await probeDualOperators(customRpcUrl);
   let cpuAddress = target.cpuAddress?.toLowerCase();
-  let cpuIndex: number | null = target.cpuIndex ?? null;
+  const cpuIndex: number | null = target.cpuIndex ?? null;
+  const verifiedCpus = new Set<string>();
 
   if (!cpuAddress) {
     if (cpuIndex === null) throw new Error('Provide either cpuIndex or cpuAddress');
+    const countRes = await ethCall(XLAYER_CONFIG.contracts.factory, SEL.cpuCount, consensus);
+    consensus = countRes.consensus;
+    const totalCpus = Number(decodeAbiUint(countRes.value, 0));
+    if (cpuIndex < 0 || cpuIndex >= totalCpus) {
+      throw new Error(
+        `TAP-10 no-such-cpu: CPU #${cpuIndex} does not exist on X Layer (valid range: 0..${totalCpus - 1}).`
+      );
+    }
     const addrRes = await ethCall(
       XLAYER_CONFIG.contracts.factory,
       SEL.cpuAt + padU256(cpuIndex),
@@ -865,6 +952,16 @@ export async function fetchOnchainCircuitBundle(
     );
     cpuAddress = decodeAbiAddress(addrRes.value);
     consensus = addrRes.consensus;
+    verifiedCpus.add(cpuAddress);
+  } else {
+    const chk = await verifyIsRegisteredCpu(cpuAddress, consensus);
+    consensus = chk.consensus;
+    if (!chk.isCpu) {
+      throw new Error(
+        `TAP-10 not-tapeout: Address ${cpuAddress} is not a registered TapeOut processor on X Layer Factory.`
+      );
+    }
+    verifiedCpus.add(cpuAddress);
   }
 
   const refMap = new Map<CircuitKey, CircuitDefinition>();
@@ -877,9 +974,21 @@ export async function fetchOnchainCircuitBundle(
     netlist: Uint8Array;
   }> {
     if (depth > 8) throw new Error('REF resolution depth exceeded 8');
+    const normAddr = addr.toLowerCase();
+    if (!verifiedCpus.has(normAddr)) {
+      const chk = await verifyIsRegisteredCpu(normAddr, consensus);
+      consensus = chk.consensus;
+      if (!chk.isCpu) {
+        throw new Error(
+          `TAP-02 §3.6 violation: REF target ${normAddr} is not a registered TapeOut processor on X Layer Factory.`
+        );
+      }
+      verifiedCpus.add(normAddr);
+    }
+
     const [infoRes, nlRes] = await Promise.all([
-      ethCall(addr, SEL.circuitInfo + padU256(id), consensus),
-      ethCall(addr, SEL.netlist + padU256(id), consensus),
+      ethCall(normAddr, SEL.circuitInfo + padU256(id), consensus),
+      ethCall(normAddr, SEL.netlist + padU256(id), consensus),
     ]);
     consensus = infoRes.consensus;
 

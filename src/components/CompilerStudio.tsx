@@ -26,6 +26,7 @@ import {
 
 interface CompilerStudioProps {
   onLoadIntoScope: (compiled: CompiledCircuit) => void;
+  customRpcUrl?: string;
 }
 
 declare global {
@@ -36,7 +37,7 @@ declare global {
   }
 }
 
-export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope }) => {
+export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope, customRpcUrl }) => {
   const [presetId, setPresetId] = useState(SILICON_PRESETS[0].id);
   const [circuitName, setCircuitName] = useState(SILICON_PRESETS[0].title);
   const [source, setSource] = useState(SILICON_PRESETS[0].source);
@@ -87,7 +88,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope 
     const reqId = ++feeReqRef.current;
     setLoadingFee(true);
     setFeeError(null);
-    fetchTapeoutFee(trimmed)
+    fetchTapeoutFee(trimmed, undefined, customRpcUrl)
       .then((res) => {
         if (reqId !== feeReqRef.current) return;
         setFeeInfo({ feeWei: res.feeWei, feeOkb: res.feeOkb });
@@ -100,7 +101,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope 
       .finally(() => {
         if (reqId === feeReqRef.current) setLoadingFee(false);
       });
-  }, [targetCpu]);
+    }, [targetCpu, customRpcUrl]);
 
   const handleSelectPreset = (id: string) => {
     const p = SILICON_PRESETS.find((x) => x.id === id);
@@ -136,7 +137,9 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope 
         trimmed,
         compileResult.compiled.netlist,
         compileResult.compiled.nIn,
-        compileResult.compiled.nOut
+        compileResult.compiled.nOut,
+        undefined,
+        customRpcUrl
       );
       setPreflight(res);
       setFeeInfo({ feeWei: res.feeWei, feeOkb: res.feeOkb });
@@ -164,7 +167,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope 
       return;
     }
     try {
-      const liveFee = feeInfo ?? (await fetchTapeoutFee(trimmed));
+      const liveFee = feeInfo ?? (await fetchTapeoutFee(trimmed, undefined, customRpcUrl));
       const accounts = (await window.ethereum.request({ method: 'eth_requestAccounts' })) as string[];
       if (!accounts.length) throw new Error('Wallet connection cancelled');
 
@@ -327,8 +330,13 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({ onLoadIntoScope 
 
                 {/* TAP-02 Static Audit Matrix */}
                 <div>
-                  <div className="field-label" style={{ marginBottom: '8px' }}>
-                    TAP-02 §3 Compliance Audit
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '8px', flexWrap: 'wrap' }}>
+                    <span className="field-label">TAP-02 §3 Compliance Audit</span>
+                    {compileResult.compiled.prunedGates > 0 && (
+                      <span className="badge badge-ok">
+                        Dead-Gate Pruned: -{compileResult.compiled.prunedGates} gate(s) saved
+                      </span>
+                    )}
                   </div>
                   <div className="audit-grid-2">
                     {tap02Checks.map((chk) => (

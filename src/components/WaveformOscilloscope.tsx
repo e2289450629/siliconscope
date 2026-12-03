@@ -208,7 +208,7 @@ export const WaveformOscilloscope: React.FC<WaveformOscilloscopeProps> = ({
           <RotateCcw size={14} /> Reset Trace
         </button>
         <span className="mono" style={{ fontSize: '12px', color: 'var(--ink-tertiary)', marginLeft: 'auto' }}>
-          Captured beats: {history.length}
+          Latest: T{history.length > 0 ? history[history.length - 1].beat : 0} ({history.length} shown)
         </span>
       </div>
 

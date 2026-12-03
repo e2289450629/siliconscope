@@ -19,7 +19,9 @@ interface XLayerDirectoryProps {
   seal: NetworkSealReport | null;
   cpus: CpuSummary[];
   loading: boolean;
-  onRefresh: () => void;
+  customRpcUrl: string;
+  onChangeCustomRpc: (url: string) => void;
+  onRefresh: (overrideRpc?: string) => void;
   onSelectCpuCircuit: (cpuIndex: number, circuitId: number) => void;
 }
 
@@ -27,9 +29,13 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
   seal,
   cpus,
   loading,
+  customRpcUrl,
+  onChangeCustomRpc,
   onRefresh,
   onSelectCpuCircuit,
 }) => {
+  const [rpcDraft, setRpcDraft] = useState(customRpcUrl);
+  const [rpcErr, setRpcErr] = useState<string | null>(null);
   const [onlyNonEmpty, setOnlyNonEmpty] = useState(false);
   const [lookupIdx, setLookupIdx] = useState('');
   const [lookingUp, setLookingUp] = useState(false);
@@ -55,7 +61,7 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
     setLookingUp(true);
     setLookupErr(null);
     try {
-      const [found] = await fetchCpuWindow([num], seal?.consensus);
+      const [found] = await fetchCpuWindow([num], seal?.consensus, customRpcUrl || undefined);
       setLookedUpCpu(found);
     } catch (err) {
       setLookupErr(err instanceof Error ? err.message : String(err));
@@ -72,7 +78,7 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
           <h2 className="panel-title">
             X Layer Protocol Seal &amp; Dual-RPC Integrity Audit (Area Code 2 · Chain ID 196)
           </h2>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onRefresh} disabled={loading}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => onRefresh()} disabled={loading}>
             <RefreshCw size={13} className={loading ? 'spin' : undefined} /> {loading ? 'Probing...' : 'Re-Probe X Layer'}
           </button>
         </div>
@@ -159,6 +165,65 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
                   </tbody>
                 </table>
               </div>
+              {/* TAP-10 §4.1 User-Trusted Custom RPC Node Configuration */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const clean = rpcDraft.trim();
+                  if (clean && !/^https?:\/\/\S+$/i.test(clean)) {
+                    setRpcErr('Custom RPC URL must start with https:// or http://');
+                    return;
+                  }
+                  setRpcErr(null);
+                  onChangeCustomRpc(clean);
+                  onRefresh(clean);
+                }}
+                style={{
+                  padding: '12px',
+                  background: 'var(--well)',
+                  border: '1px solid var(--hairline)',
+                  borderRadius: 'var(--r-md)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}
+              >
+                <label className="field-label" htmlFor="custom-xlayer-rpc">
+                  TAP-10 §4.1 Custom Trusted X Layer RPC Node (Optional 3rd Quorum Voter)
+                </label>
+                <div className="input-row">
+                  <input
+                    id="custom-xlayer-rpc"
+                    className="text-input"
+                    style={{ flex: '1 1 260px', height: '34px', fontSize: '12px' }}
+                    placeholder="https://your-own-xlayer-node.example.com"
+                    value={rpcDraft}
+                    onChange={(e) => setRpcDraft(e.target.value)}
+                  />
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={loading}>
+                    Apply &amp; Re-Verify Quorum
+                  </button>
+                  {customRpcUrl && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        setRpcDraft('');
+                        setRpcErr(null);
+                        onChangeCustomRpc('');
+                        onRefresh('');
+                      }}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                {rpcErr && (
+                  <span className="mono" style={{ fontSize: '11px', color: 'var(--fault)' }}>
+                    {rpcErr}
+                  </span>
+                )}
+              </form>
             </>
           ) : (
             <div className="alert alert-copper">Connecting to OKX Primary RPC and dRPC X Layer nodes...</div>

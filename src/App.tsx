@@ -26,7 +26,7 @@ import {
   fetchOnchainCircuitBundle,
   NetworkSealReport,
   OnchainCircuitBundle,
-  parseTapeTarget,
+  parseTapeTargetDetailed,
   XLAYER_CONFIG,
 } from './engine/xlayerRpc';
 import { SchematicCanvas } from './components/SchematicCanvas';
@@ -59,6 +59,7 @@ interface ActiveCircuitModel {
 export function App() {
   const [tab, setTab] = useState<ActiveTab>('scope');
   const [queryInput, setQueryInput] = useState('1.2.0.tape');
+  const [customRpcUrl, setCustomRpcUrl] = useState('');
   const [loadingCircuit, setLoadingCircuit] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -116,12 +117,16 @@ export function App() {
   }, []);
 
   const loadFromXLayer = useCallback(
-    async (target: { cpuIndex?: number; cpuAddress?: string; circuitId: number | bigint }) => {
+    async (
+      target: { cpuIndex?: number; cpuAddress?: string; circuitId: number | bigint },
+      rpcOverride?: string
+    ) => {
       const reqId = ++loadSeqRef.current;
       setLoadingCircuit(true);
       setLoadError(null);
       try {
-        const bundle = await fetchOnchainCircuitBundle(target);
+        const rpc = (rpcOverride ?? customRpcUrl).trim() || undefined;
+        const bundle = await fetchOnchainCircuitBundle(target, rpc);
         if (reqId !== loadSeqRef.current) return;
         setQueryInput(bundle.canonicalTapeName);
         initializeSimulation({
@@ -147,51 +152,57 @@ export function App() {
         }
       }
     },
-    [initializeSimulation]
+    [initializeSimulation, customRpcUrl]
   );
 
-  const refreshDirectory = useCallback(async () => {
-    setLoadingDirectory(true);
-    try {
-      const report = await fetchNetworkSealReport();
-      setSeal(report);
-      const count = report.cpuCount;
-      const sampleIndices = Array.from(
-        new Set([
-          0,
-          1,
-          2,
-          3,
-          4,
-          Math.max(0, count - 5),
-          Math.max(0, count - 4),
-          Math.max(0, count - 3),
-          Math.max(0, count - 2),
-          Math.max(0, count - 1),
-        ])
-      ).filter((i) => i < count);
-      const list = await fetchCpuWindow(sampleIndices, report.consensus);
-      setDirectoryCpus(list);
-    } catch {
-      // Keep UI usable even if directory refresh hiccups
-    } finally {
-      setLoadingDirectory(false);
-    }
-  }, []);
+  const refreshDirectory = useCallback(
+    async (rpcOverride?: string) => {
+      setLoadingDirectory(true);
+      try {
+        const rpc = (rpcOverride ?? customRpcUrl).trim() || undefined;
+        const report = await fetchNetworkSealReport(rpc);
+        setSeal(report);
+        const count = report.cpuCount;
+        const sampleIndices = Array.from(
+          new Set([
+            0,
+            1,
+            2,
+            3,
+            4,
+            Math.max(0, count - 5),
+            Math.max(0, count - 4),
+            Math.max(0, count - 3),
+            Math.max(0, count - 2),
+            Math.max(0, count - 1),
+          ])
+        ).filter((i) => i < count);
+        const list = await fetchCpuWindow(sampleIndices, report.consensus, rpc);
+        setDirectoryCpus(list);
+      } catch {
+        // Keep UI usable even if directory refresh hiccups
+      } finally {
+        setLoadingDirectory(false);
+      }
+    },
+    [customRpcUrl]
+  );
 
   useEffect(() => {
-    void loadFromXLayer({ cpuIndex: 0, circuitId: 1 });
-    void refreshDirectory();
-  }, [loadFromXLayer, refreshDirectory]);
+    void loadFromXLayer({ cpuIndex: 0, circuitId: 1 }, '');
+    void refreshDirectory('');
+    // Initial boot load only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleQuerySubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const parsed = parseTapeTarget(queryInput);
-    if (!parsed) {
-      setLoadError('Use X Layer format: "<circuitId>.2.<cpuIndex>.tape", "#1@2.0", or "0xContract#1".');
+    const parsed = parseTapeTargetDetailed(queryInput);
+    if (!parsed.ok) {
+      setLoadError(parsed.error);
       return;
     }
-    void loadFromXLayer(parsed);
+    void loadFromXLayer(parsed.target);
   };
 
   const handleToggleInput = (idx: number) => {
@@ -209,10 +220,13 @@ export function App() {
         netlist: active.netlist,
       };
       const res = evaluateOneBeat(def, nextIn, latchState, active.refMap);
-      setHistory((prev) => [
-        ...prev.slice(-23),
-        { beat: prev.length, inputs: nextIn, state: latchState, outputs: res.outputs },
-      ]);
+      setHistory((prev) => {
+        const nextBeat = (prev[prev.length - 1]?.beat ?? -1) + 1;
+        return [
+          ...prev.slice(-23),
+          { beat: nextBeat, inputs: nextIn, state: latchState, outputs: res.outputs },
+        ];
+      });
     } catch {
       // ignore
     }
@@ -231,10 +245,13 @@ export function App() {
         netlist: active.netlist,
       };
       const res = evaluateOneBeat(def, nextIn, latchState, active.refMap);
-      setHistory((prev) => [
-        ...prev.slice(-23),
-        { beat: prev.length, inputs: nextIn, state: latchState, outputs: res.outputs },
-      ]);
+      setHistory((prev) => {
+        const nextBeat = (prev[prev.length - 1]?.beat ?? -1) + 1;
+        return [
+          ...prev.slice(-23),
+          { beat: nextBeat, inputs: nextIn, state: latchState, outputs: res.outputs },
+        ];
+      });
     } catch {
       // ignore
     }
@@ -250,11 +267,12 @@ export function App() {
       netlist: active.netlist,
     };
     let st = [...latchState];
+    const startBeat = (history[history.length - 1]?.beat ?? -1) + 1;
     const newSamples: BeatSample[] = [];
     for (let i = 0; i < count; i++) {
       const res = evaluateOneBeat(def, inputs, st, active.refMap);
       newSamples.push({
-        beat: history.length + i,
+        beat: startBeat + i,
         inputs: [...inputs],
         state: [...st],
         outputs: res.outputs,
@@ -271,6 +289,7 @@ export function App() {
   };
 
   const handleLoadCompiledIntoScope = (compiled: CompiledCircuit) => {
+    setLoadError(null);
     initializeSimulation({
       sourceKind: 'local-compiled',
       title: `${compiled.name} (Compiled)`,
@@ -650,14 +669,21 @@ export function App() {
           </>
         )}
 
-        {tab === 'compiler' && <CompilerStudio onLoadIntoScope={handleLoadCompiledIntoScope} />}
+        {tab === 'compiler' && (
+          <CompilerStudio
+            onLoadIntoScope={handleLoadCompiledIntoScope}
+            customRpcUrl={customRpcUrl || undefined}
+          />
+        )}
 
         {tab === 'directory' && (
           <XLayerDirectory
             seal={seal}
             cpus={directoryCpus}
             loading={loadingDirectory}
-            onRefresh={() => void refreshDirectory()}
+            customRpcUrl={customRpcUrl}
+            onChangeCustomRpc={setCustomRpcUrl}
+            onRefresh={(overrideRpc) => void refreshDirectory(overrideRpc)}
             onSelectCpuCircuit={(cpuIndex, circuitId) => {
               setTab('scope');
               void loadFromXLayer({ cpuIndex, circuitId });

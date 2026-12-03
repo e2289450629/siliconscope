@@ -39,6 +39,7 @@ export interface CompiledCircuit {
   nandCount: number;
   latchCount: number;
   transistorsRequired: number;
+  prunedGates: number;
 }
 
 export interface SiliconPreset {
@@ -411,6 +412,117 @@ class ExprParser {
   }
 }
 
+const RESERVED_KEYWORDS = new Set([
+  'INPUT',
+  'LATCH',
+  'WIRE',
+  'NEXT',
+  'OUTPUT',
+  'NOT',
+  'NAND',
+  'AND',
+  'OR',
+  'NOR',
+  'XOR',
+  'XNOR',
+  'MUX',
+]);
+
+function assertValidSignalIdentifier(ident: string, lineNum: number, kind: string): void {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(ident)) {
+    throw new Error(`Line ${lineNum}: Invalid ${kind} identifier '${ident}'`);
+  }
+  if (RESERVED_KEYWORDS.has(ident.toUpperCase())) {
+    throw new Error(`Line ${lineNum}: '${ident}' is a reserved SiliconHDL keyword/operator`);
+  }
+}
+
+/**
+ * Backward reachability dead-gate elimination pass:
+ * Removes any synthesized NAND gates not reachable from tail outputs or LATCH feedback inputs,
+ * saving real transistor token burn on X Layer while preserving exact I/O and LATCH layout.
+ */
+function pruneUnreachableGates(
+  elements: RawElem[],
+  nIn: number,
+  nOut: number
+): { kept: RawElem[]; prunedCount: number } {
+  const baseSig = 2 + nIn;
+  const totalElems = elements.length;
+  if (totalElems <= nOut) {
+    return { kept: elements, prunedCount: 0 };
+  }
+
+  const visited = new Uint8Array(totalElems);
+  const stack: number[] = [];
+
+  // Roots: final nOut output buffer gates + all declared LATCH elements
+  for (let idx = totalElems - nOut; idx < totalElems; idx++) {
+    visited[idx] = 1;
+    stack.push(idx);
+  }
+  for (let idx = 0; idx < totalElems; idx++) {
+    if (elements[idx].op === 'LATCH' && !visited[idx]) {
+      visited[idx] = 1;
+      stack.push(idx);
+    }
+  }
+
+  while (stack.length > 0) {
+    const idx = stack.pop()!;
+    const el = elements[idx];
+    if (el.op === 'NAND') {
+      if (el.a >= baseSig) {
+        const dep = el.a - baseSig;
+        if (dep >= 0 && dep < totalElems && !visited[dep]) {
+          visited[dep] = 1;
+          stack.push(dep);
+        }
+      }
+      if (el.b >= baseSig) {
+        const dep = el.b - baseSig;
+        if (dep >= 0 && dep < totalElems && !visited[dep]) {
+          visited[dep] = 1;
+          stack.push(dep);
+        }
+      }
+    } else {
+      if (el.d >= baseSig) {
+        const dep = el.d - baseSig;
+        if (dep >= 0 && dep < totalElems && !visited[dep]) {
+          visited[dep] = 1;
+          stack.push(dep);
+        }
+      }
+    }
+  }
+
+  // Pass 1: assign compacted signal numbers in original topological order
+  const remap = new Int32Array(baseSig + totalElems);
+  for (let s = 0; s < baseSig; s++) remap[s] = s;
+
+  let nextSig = baseSig;
+  for (let idx = 0; idx < totalElems; idx++) {
+    if (visited[idx]) {
+      remap[baseSig + idx] = nextSig++;
+    }
+  }
+
+  // Pass 2: rewrite operand references using complete remap table (supports backward LATCH d!)
+  const kept: RawElem[] = [];
+  for (let idx = 0; idx < totalElems; idx++) {
+    if (!visited[idx]) continue;
+    const el = elements[idx];
+    if (el.op === 'NAND') {
+      kept.push({ op: 'NAND', a: remap[el.a], b: remap[el.b] });
+    } else {
+      kept.push({ op: 'LATCH', d: remap[el.d] });
+    }
+  }
+
+  return { kept, prunedCount: totalElems - kept.length };
+}
+
 export function compileSiliconHDL(source: string, name = 'CustomCircuit'): CompiledCircuit {
   const lines = source.split(/\r?\n/);
 
@@ -433,10 +545,10 @@ export function compileSiliconHDL(source: string, name = 'CustomCircuit'): Compi
         .map((s) => s.trim())
         .filter(Boolean);
       for (const n of names) {
-        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(n)) {
-          throw new Error(`Line ${lineNum}: Invalid input identifier '${n}'`);
+        assertValidSignalIdentifier(n, lineNum, 'input');
+        if (inputNames.includes(n) || latchNames.includes(n)) {
+          throw new Error(`Line ${lineNum}: Duplicate signal '${n}'`);
         }
-        if (inputNames.includes(n)) throw new Error(`Line ${lineNum}: Duplicate input '${n}'`);
         inputNames.push(n);
       }
     } else if (cleaned.startsWith('latch ')) {
@@ -446,9 +558,7 @@ export function compileSiliconHDL(source: string, name = 'CustomCircuit'): Compi
         .map((s) => s.trim())
         .filter(Boolean);
       for (const n of names) {
-        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(n)) {
-          throw new Error(`Line ${lineNum}: Invalid latch identifier '${n}'`);
-        }
+        assertValidSignalIdentifier(n, lineNum, 'latch');
         if (latchNames.includes(n) || inputNames.includes(n)) {
           throw new Error(`Line ${lineNum}: Duplicate signal '${n}'`);
         }
@@ -503,16 +613,20 @@ export function compileSiliconHDL(source: string, name = 'CustomCircuit'): Compi
 
   // Evaluate wires in order
   for (const w of wireStmts) {
+    assertValidSignalIdentifier(w.target, w.lineNum, 'wire');
     if (env.has(w.target)) throw new Error(`Line ${w.lineNum}: Signal '${w.target}' already defined`);
     const toks = tokenizeExpr(w.expr, w.lineNum);
     const sig = new ExprParser(toks, env, synth, w.lineNum).parse();
     env.set(w.target, sig);
   }
 
-  // Evaluate next-state feedback for latches
+  // Evaluate next-state feedback for latches (reject duplicate assignments)
   for (const n of nextStmts) {
     const l = latchInfo.get(n.target);
     if (!l) throw new Error(`Line ${n.lineNum}: 'next ${n.target}' refers to undeclared latch`);
+    if (l.assigned) {
+      throw new Error(`Line ${n.lineNum}: Duplicate 'next ${n.target}' assignment`);
+    }
     const toks = tokenizeExpr(n.expr, n.lineNum);
     const dSig = new ExprParser(toks, env, synth, n.lineNum).parse();
     synth.patchLatch(l.elementIndex, dSig);
@@ -529,7 +643,13 @@ export function compileSiliconHDL(source: string, name = 'CustomCircuit'): Compi
   // so outputs strictly occupy the final nOut slots per TAP-02 §4!
   const outRawSigs: number[] = [];
   const outputNames: string[] = [];
+  const seenOutputs = new Set<string>();
   for (const o of outputStmts) {
+    assertValidSignalIdentifier(o.target, o.lineNum, 'output');
+    if (seenOutputs.has(o.target)) {
+      throw new Error(`Line ${o.lineNum}: Duplicate output name '${o.target}'`);
+    }
+    seenOutputs.add(o.target);
     const toks = tokenizeExpr(o.expr, o.lineNum);
     const sig = new ExprParser(toks, env, synth, o.lineNum).parse();
     outRawSigs.push(sig);
@@ -542,7 +662,13 @@ export function compileSiliconHDL(source: string, name = 'CustomCircuit'): Compi
     synth.nand(invSig, 1, true);
   }
 
-  const netlist = encodeNetlist(synth.elements);
+  const { kept, prunedCount } = pruneUnreachableGates(
+    synth.elements,
+    inputNames.length,
+    outputNames.length
+  );
+
+  const netlist = encodeNetlist(kept);
   const decoded = decodeAndValidateNetlist(netlist, inputNames.length, outputNames.length);
   if (!decoded.valid) {
     const first = decoded.issues.find((x) => x.severity === 'error');
@@ -563,5 +689,6 @@ export function compileSiliconHDL(source: string, name = 'CustomCircuit'): Compi
     nandCount: decoded.localNandCount,
     latchCount: decoded.localLatchCount,
     transistorsRequired: decoded.localNandCount + decoded.localLatchCount,
+    prunedGates: prunedCount,
   };
 }
