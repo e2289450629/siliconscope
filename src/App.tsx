@@ -611,11 +611,11 @@ export function App() {
 
             <button
               type="button"
-              className="btn-autotest"
+              className={`btn-autotest ${demoRunning ? 'running' : ''}`}
               onClick={() => void handleRunAutoDemo()}
             >
-              {demoRunning ? <Square size={10} /> : <Play size={10} />}
-              {demoRunning ? t.autoDemoStop : t.autoDemoBtn}
+              {demoRunning ? <Square size={10} fill="currentColor" /> : <Play size={11} fill="currentColor" />}
+              <span>{demoRunning ? t.autoDemoStop : t.autoDemoBtn}</span>
             </button>
           </div>
         </div>
@@ -1125,6 +1125,10 @@ export function App() {
           lang={lang}
           onClose={() => setShowGuideModal(false)}
           onStartDemo={() => void handleRunAutoDemo()}
+          onNavigateModule={(target) => {
+            if (target !== 'bench') stopDemoAndClock();
+            navigate(target);
+          }}
         />
       )}
     </div>

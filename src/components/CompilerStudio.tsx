@@ -28,6 +28,11 @@ import {
 } from '../engine/xlayerRpc';
 import { SchematicCanvas } from './SchematicCanvas';
 import { TruthTableCard } from './TruthTableCard';
+import {
+  getPreferredWallet,
+  initWalletDiscovery,
+  requestWithTimeout,
+} from '../engine/walletProvider';
 import { I18N, Lang } from '../i18n';
 
 interface CompilerStudioProps {
@@ -38,14 +43,6 @@ interface CompilerStudioProps {
   customRpcUrl?: string;
 }
 
-declare global {
-  interface Window {
-    ethereum?: {
-      request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
-    };
-  }
-}
-
 export const CompilerStudio: React.FC<CompilerStudioProps> = ({
   lang,
   theme = 'light',
@@ -54,6 +51,9 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
   customRpcUrl,
 }) => {
   const t = I18N[lang];
+  useEffect(() => {
+    initWalletDiscovery();
+  }, []);
   const [presetId, setPresetId] = useState(SILICON_PRESETS[0].id);
   const [circuitName, setCircuitName] = useState(SILICON_PRESETS[0].title);
   const [source, setSource] = useState(SILICON_PRESETS[0].source);
@@ -200,26 +200,30 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
       setWalletError('Invalid target X Layer processor contract address.');
       return;
     }
-    if (!window.ethereum) {
+    const wallet = getPreferredWallet();
+    if (!wallet) {
       setWalletError(
         lang === 'zh'
-          ? '未检测到钱包插件。请安装 OKX Wallet 或 MetaMask 后再广播上链。'
+          ? '未检测到可用钱包插件。请安装或启用 OKX Wallet / MetaMask 后再广播上链。'
           : 'No EIP-1193 wallet detected. Install OKX Wallet or MetaMask to broadcast tapeout() on X Layer.'
       );
       return;
     }
+    const provider = wallet.provider;
     try {
       const liveFee = feeInfo ?? (await fetchTapeoutFee(trimmed, undefined, customRpcUrl));
-      const accounts = (await window.ethereum.request({ method: 'eth_requestAccounts' })) as string[];
+      const accounts = (await requestWithTimeout(
+        provider.request({ method: 'eth_requestAccounts' })
+      )) as string[];
       if (!accounts.length) throw new Error('Wallet connection cancelled');
 
       try {
-        await window.ethereum.request({
+        await provider.request({
           method: 'wallet_switchEthereumChain',
           params: [{ chainId: XLAYER_CONFIG.chainIdHex }],
         });
       } catch {
-        await window.ethereum.request({
+        await provider.request({
           method: 'wallet_addEthereumChain',
           params: [
             {
@@ -233,8 +237,8 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
         });
       }
 
-      setWalletStatus(`Sending tapeout() with exact ${liveFee.feeOkb} OKB fee...`);
-      const txHash = (await window.ethereum.request({
+      setWalletStatus(`Sending tapeout() via ${wallet.name} (${liveFee.feeOkb} OKB)...`);
+      const txHash = (await provider.request({
         method: 'eth_sendTransaction',
         params: [
           {

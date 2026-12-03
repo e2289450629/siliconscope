@@ -1,16 +1,26 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowRight,
   BookOpen,
   CheckCircle2,
+  Code2,
   Cpu,
+  Database,
   Layers,
   Loader2,
+  Play,
   ShieldCheck,
   Wallet,
   X,
   XCircle,
 } from 'lucide-react';
 import { isValidEvmAddress, XLAYER_CONFIG } from '../engine/xlayerRpc';
+import {
+  DetectedWallet,
+  getAvailableWallets,
+  initWalletDiscovery,
+  requestWithTimeout,
+} from '../engine/walletProvider';
 import { Lang } from '../i18n';
 
 interface XLayerWalletModalProps {
@@ -26,65 +36,92 @@ export const XLayerWalletModal: React.FC<XLayerWalletModalProps> = ({
   onClose,
   onInspectAddress,
 }) => {
+  const [wallets, setWallets] = useState<DetectedWallet[]>([]);
+  const [activeWallet, setActiveWallet] = useState<DetectedWallet | null>(null);
   const [account, setAccount] = useState<string | null>(null);
   const [chainHex, setChainHex] = useState<string | null>(null);
-  const [connecting, setConnecting] = useState(false);
+  const [connectingId, setConnectingId] = useState<string | null>(null);
   const [walletMsg, setWalletMsg] = useState<string | null>(null);
   const [walletErr, setWalletErr] = useState<string | null>(null);
+  const attemptSeqRef = useRef(0);
 
   const [cpuAddr, setCpuAddr] = useState('0x839bdd6fa7a66416a609a735e11de5411b98574e');
   const [circuitId, setCircuitId] = useState('1');
 
-  const handleConnect = async () => {
+  useEffect(() => {
+    initWalletDiscovery();
+    const refresh = () => {
+      const list = getAvailableWallets();
+      // Hide region-blocked Binance Wallet when OKX / MetaMask / other wallets are present
+      const nonBinance = list.filter((w) => !w.isBinance);
+      setWallets(nonBinance.length > 0 ? nonBinance : list);
+    };
+    refresh();
+    const timer = window.setTimeout(refresh, 150);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const handleConnectWallet = async (target: DetectedWallet) => {
+    const seq = ++attemptSeqRef.current;
     setWalletErr(null);
     setWalletMsg(null);
-    if (!window.ethereum) {
-      setWalletErr(
-        lang === 'zh'
-          ? '未检测到钱包插件（仅广播部署时需要钱包；只读透视与主网验真完全免钱包、零 Gas）。'
-          : 'No browser wallet detected (read-only inspection and mainnet proofs require zero wallet or gas).'
-      );
-      return;
-    }
-    setConnecting(true);
+    setConnectingId(target.id);
     try {
-      const accounts = (await window.ethereum.request({ method: 'eth_requestAccounts' })) as string[];
-      const chain = (await window.ethereum.request({ method: 'eth_chainId' })) as string;
+      const accounts = (await requestWithTimeout(
+        target.provider.request({ method: 'eth_requestAccounts' }),
+        20000,
+        lang === 'zh'
+          ? `${target.name} 未响应。请检查浏览器右上角插件弹窗是否被折叠或拦截，也可换选其他钱包。`
+          : `${target.name} did not respond. Check if its extension popup is minimized or choose another wallet.`
+      )) as string[];
+      if (seq !== attemptSeqRef.current) return;
+      const chain = (await target.provider.request({ method: 'eth_chainId' })) as string;
+      if (seq !== attemptSeqRef.current) return;
+      setActiveWallet(target);
       setAccount(accounts[0] ?? null);
       setChainHex(chain);
       setWalletMsg(
         chain?.toLowerCase() === XLAYER_CONFIG.chainIdHex
           ? lang === 'zh'
-            ? '已连接 OKX X Layer 主网（Chain ID 196）。'
-            : 'Connected to OKX X Layer Mainnet (Chain ID 196).'
+            ? `已通过 ${target.name} 连接 OKX X Layer 主网 (Chain ID 196)。`
+            : `Connected to OKX X Layer Mainnet (Chain ID 196) via ${target.name}.`
           : lang === 'zh'
-          ? `钱包已连接（当前网络 ${chain}），点击右侧按钮可一键切至 X Layer (196)。`
-          : `Wallet connected on ${chain}. Click Switch to X Layer (196).`
+          ? `已连接 ${target.name}（当前链 ${chain}），点击右侧按钮可切换至 X Layer (196)。`
+          : `Connected ${target.name} on ${chain}. Click Switch to X Layer (196).`
       );
     } catch (err) {
+      if (seq !== attemptSeqRef.current) return;
       setWalletErr(err instanceof Error ? err.message : String(err));
     } finally {
-      setConnecting(false);
+      if (seq === attemptSeqRef.current) {
+        setConnectingId(null);
+      }
     }
   };
 
+  const handleCancelConnecting = () => {
+    attemptSeqRef.current += 1;
+    setConnectingId(null);
+  };
+
   const handleSwitchXLayer = async () => {
-    if (!window.ethereum) return;
+    const provider = activeWallet?.provider ?? wallets[0]?.provider;
+    if (!provider) return;
     setWalletErr(null);
     try {
-      await window.ethereum.request({
+      await provider.request({
         method: 'wallet_switchEthereumChain',
         params: [{ chainId: XLAYER_CONFIG.chainIdHex }],
       });
       setChainHex(XLAYER_CONFIG.chainIdHex);
       setWalletMsg(
         lang === 'zh'
-          ? '已成功切换至 OKX X Layer 主网（Chain ID 196）。'
+          ? '已切换至 OKX X Layer 主网 (Chain ID 196)。'
           : 'Switched to OKX X Layer Mainnet (Chain ID 196).'
       );
     } catch {
       try {
-        await window.ethereum.request({
+        await provider.request({
           method: 'wallet_addEthereumChain',
           params: [
             {
@@ -110,8 +147,8 @@ export const XLayerWalletModal: React.FC<XLayerWalletModalProps> = ({
     if (!isValidEvmAddress(cleanAddr) || !Number.isInteger(idNum) || idNum < 1) {
       setWalletErr(
         lang === 'zh'
-          ? '请输入有效的 0x 处理器合约地址与正整数 Circuit ID。'
-          : 'Enter a valid 0x processor address and positive integer Circuit ID.'
+          ? '请输入有效的 42 位 0x 处理器合约地址与正整数 Circuit ID。'
+          : 'Enter a valid 42-char 0x processor address and positive integer Circuit ID.'
       );
       return;
     }
@@ -120,13 +157,13 @@ export const XLayerWalletModal: React.FC<XLayerWalletModalProps> = ({
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="X Layer TapeOut Workbench">
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="X Layer TapeOut Console">
       <div className="modal-dialog">
         <div className="modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Layers size={16} color="var(--accent)" />
+            <Layers size={15} color="var(--accent)" />
             <h2 className="modal-title">
-              {lang === 'zh' ? 'X Layer / TapeOut 主网直连台' : 'X Layer / TapeOut Mainnet Console'}
+              {lang === 'zh' ? 'X Layer 主网钱包与合约直连台' : 'X Layer Wallet & Contract Console'}
             </h2>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">
@@ -136,38 +173,76 @@ export const XLayerWalletModal: React.FC<XLayerWalletModalProps> = ({
 
         <div className="modal-body">
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-            <span className="badge badge-ok">X Layer · Chain ID 196</span>
-            <span className="badge badge-cobalt">OKX + dRPC Dual Consensus</span>
+            <span className="badge badge-ok">OKX X Layer (Chain 196)</span>
+            <span className="badge badge-cobalt">EIP-6963 Multi-Wallet</span>
             {pinnedBlock && (
               <span className="badge badge-neutral">Block #{pinnedBlock.toLocaleString()}</span>
             )}
           </div>
 
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleConnect()} disabled={connecting}>
-              {connecting ? <Loader2 size={13} className="spin" /> : <Wallet size={13} />}
-              {account
-                ? `${account.slice(0, 6)}...${account.slice(-4)}`
-                : lang === 'zh'
-                ? '连接 OKX / MetaMask 钱包'
-                : 'Connect Wallet'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={!account || chainHex?.toLowerCase() === XLAYER_CONFIG.chainIdHex}
-              onClick={() => void handleSwitchXLayer()}
-            >
-              {lang === 'zh' ? '切换网络到 X Layer (196)' : 'Switch to X Layer (196)'}
-            </button>
+          {/* Explicit Multi-Wallet Buttons (OKX Wallet #1, never hijacked by Binance Wallet!) */}
+          <div className="field-group">
+            <span className="field-label">
+              {lang === 'zh' ? '选择浏览器钱包连接（优先直连 OKX Wallet）' : 'Select Browser Wallet (OKX Wallet Prioritized)'}
+            </span>
+            {wallets.length > 0 ? (
+              <div style={{ display: 'flex', gap: '7px', flexWrap: 'wrap', alignItems: 'center' }}>
+                {wallets.map((w, idx) => {
+                  const isBusy = connectingId === w.id;
+                  const isConnectedThis = activeWallet?.id === w.id && !!account;
+                  return (
+                    <button
+                      key={w.id}
+                      type="button"
+                      className={`btn btn-sm ${w.isOkx || idx === 0 ? 'btn-primary' : 'btn-secondary'}`}
+                      disabled={connectingId !== null}
+                      onClick={() => void handleConnectWallet(w)}
+                    >
+                      {isBusy ? <Loader2 size={12} className="spin" /> : <Wallet size={12} />}
+                      <span>
+                        {isConnectedThis && account
+                          ? `${w.name}: ${account.slice(0, 6)}...${account.slice(-4)}`
+                          : w.isOkx
+                          ? lang === 'zh'
+                            ? `连接 ${w.name} (推荐)`
+                            : `Connect ${w.name}`
+                          : lang === 'zh'
+                          ? `连接 ${w.name}`
+                          : `Connect ${w.name}`}
+                      </span>
+                    </button>
+                  );
+                })}
+
+                {connectingId !== null && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={handleCancelConnecting}>
+                    {lang === 'zh' ? '取消等待' : 'Cancel'}
+                  </button>
+                )}
+
+                {account && chainHex?.toLowerCase() !== XLAYER_CONFIG.chainIdHex && (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleSwitchXLayer()}>
+                    {lang === 'zh' ? '切到 X Layer (196)' : 'Switch to X Layer (196)'}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="alert alert-copper">
+                <span>
+                  {lang === 'zh'
+                    ? '未检测到钱包插件。只读透视与主网复算无需钱包；如需广播流片交易，请安装 OKX Wallet 或 MetaMask。'
+                    : 'No wallet extension detected. Read-only inspection and mainnet proofs require zero wallet; install OKX Wallet to broadcast tapeout().'}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="alert alert-cobalt">
             <ShieldCheck size={14} style={{ flexShrink: 0, marginTop: '1px' }} />
             <span>
               {lang === 'zh'
-                ? '只读透视、真值表计算、主网 eval()/step() 复算与 DeWEB SHA-256 验真均完全免钱包、零 Gas；仅在「HDL 造芯工坊」广播流片交易时才需签名。'
-                : 'Read-only inspection, truth tables, mainnet eval()/step() proofs, and DeWEB SHA-256 checks require zero wallet or gas. Signing is only needed when broadcasting tapeout().'}
+                ? '晶圆透视、完备真值表、主网 eval()/step() 复算与 DeWEB SHA-256 校验全程免钱包、零 Gas；仅在「SiliconHDL 综合」广播上链时才需钱包签名。'
+                : 'Schematic inspection, truth tables, mainnet eval()/step() proofs, and DeWEB SHA-256 checks require zero wallet or gas. Signing is only used for tapeout().'}
             </span>
           </div>
 
@@ -191,16 +266,16 @@ export const XLayerWalletModal: React.FC<XLayerWalletModalProps> = ({
               borderTop: '1px solid var(--border)',
               display: 'flex',
               flexDirection: 'column',
-              gap: '9px',
+              gap: '8px',
             }}
           >
             <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink-primary)' }}>
-              {lang === 'zh' ? '直接指定任意处理器合约与 Circuit ID 透视复算' : 'Load Any Processor Contract & Circuit ID'}
+              {lang === 'zh' ? '免钱包直读任意处理器合约与电路编号' : 'Load Any Processor Contract & Circuit ID (Read-Only)'}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px', gap: '8px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 104px', gap: '8px' }}>
               <div className="field-group">
                 <label className="field-label" htmlFor="modal-cpu-addr">
-                  {lang === 'zh' ? '处理器电路合约地址' : 'Processor Address'}
+                  {lang === 'zh' ? '处理器合约地址 (0x...)' : 'Processor Address'}
                 </label>
                 <input
                   id="modal-cpu-addr"
@@ -224,8 +299,8 @@ export const XLayerWalletModal: React.FC<XLayerWalletModalProps> = ({
               </div>
             </div>
             <button type="submit" className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }}>
-              <Cpu size={13} />
-              {lang === 'zh' ? '读取并进入电路透视室' : 'Load into Circuit Scope'}
+              <Cpu size={12} />
+              {lang === 'zh' ? '载入晶圆门级总控台' : 'Load into Wafer & Logic Bench'}
             </button>
           </form>
         </div>
@@ -234,78 +309,107 @@ export const XLayerWalletModal: React.FC<XLayerWalletModalProps> = ({
   );
 };
 
+export type ManualJumpTarget = 'bench' | 'proof' | 'compiler' | 'directory';
+
 interface QuickGuideModalProps {
   lang: Lang;
   onClose: () => void;
   onStartDemo: () => void;
+  onNavigateModule?: (target: ManualJumpTarget) => void;
 }
 
-export const QuickGuideModal: React.FC<QuickGuideModalProps> = ({ lang, onClose, onStartDemo }) => {
-  const guideSteps =
+export const QuickGuideModal: React.FC<QuickGuideModalProps> = ({
+  lang,
+  onClose,
+  onStartDemo,
+  onNavigateModule,
+}) => {
+  const cards: Array<{
+    keyNum: string;
+    icon: React.ReactNode;
+    title: string;
+    desc: string;
+    cta: string;
+    target: ManualJumpTarget;
+  }> =
     lang === 'zh'
       ? [
           {
-            n: '01',
-            t: '载入真实链上晶圆网表',
-            d: '在左侧「X Layer 链上晶圆样本槽」点选 4 块代表性处理器芯片，或在顶部地址框输入任意 tape:// 标识定位。',
+            keyNum: '1',
+            icon: <Cpu size={14} />,
+            title: '晶圆门级总控',
+            desc: '左侧点选 4 块真实链上晶圆，右侧直接点输入引脚或真值表行看电流跳变；点蓝色 REF 模块可钻入内部子芯片。',
+            cta: '去试拨引脚',
+            target: 'bench',
           },
           {
-            n: '02',
-            t: '交互引脚激励、波形与真值表',
-            d: '在「晶圆与门级总控台」直接点击蓝图电路输入引脚、右侧拨码开关或下方完备真值表任意行，实时驱动铜金电流；遇到蓝色 REF 节点可点击钻入子电路。',
+            keyNum: '2',
+            icon: <ShieldCheck size={14} />,
+            title: '主网等价复算',
+            desc: '在双节点锁定的同一区块上，并行比对本地 TAP-02 引擎与主网 eval()/step() 返回值，导出 JSON 证书。',
+            cta: '去主网复算',
+            target: 'proof',
           },
           {
-            n: '03',
-            t: '向 X Layer 主网逐比特验真',
-            d: '在「主网逐比特验真」或透视室点击「向主网验真」，系统自动在同一锁定区块上核对本地引擎与链上合约返回结果，并导出可公开审计的 JSON 证书。',
+            keyNum: '3',
+            icon: <Code2 size={14} />,
+            title: 'SiliconHDL 综合',
+            desc: '选用全加器 / 计数器 / 多签模板或改写公式，实时综合门级蓝图与真值表，免 Gas 预检流片费并部署上链。',
+            cta: '去编写造芯',
+            target: 'compiler',
           },
           {
-            n: '04',
-            t: '零门槛编写 SiliconHDL 并实时综合',
-            d: '在「HDL 造芯工坊」选用加法器 / 4 位计数器 / 2-of-3 多签模板或改写逻辑公式，右侧实时生成可视化电路、可读 NAND 网表、完备真值表与实时 OKB 流片费。',
-          },
-          {
-            n: '05',
-            t: '免费预检与流片上链 / DeWEB 校验',
-            d: '先执行零 Gas 的 eth_call 预检确认合规，再连接 OKX Wallet 广播 tapeout() 上链；也可在「DeWEB 链上容器」逐字节验证芯片容器文件的 SHA-256。',
+            keyNum: '4-5',
+            icon: <Database size={14} />,
+            title: 'DeWEB 校验与 478 CPU',
+            desc: '在浏览器本地对 ERC-6551 芯片容器文件执行 SHA-256 校验，或检索主网全部 478 台已登记处理器合约。',
+            cta: '查处理器索引',
+            target: 'directory',
           },
         ]
       : [
           {
-            n: '01',
-            t: 'Discover Live Onchain Silicon',
-            d: 'Browse curated real OKX X Layer processors in Silicon Catalog or enter any canonical tape:// address.',
+            keyNum: '1',
+            icon: <Cpu size={14} />,
+            title: 'Wafer & Logic Bench',
+            desc: 'Pick any live X Layer die on the left, click schematic INPUT pins or Truth Table rows to drive signals, and click cyan REF blocks to drill in.',
+            cta: 'Open Logic Bench',
+            target: 'bench',
           },
           {
-            n: '02',
-            t: 'Inspect Live Schematics & Truth Tables',
-            d: 'In Circuit Scope Lab, click input pins on the schematic, flip tactile DIP switches, or click any Truth Table row to drive live copper signals. Click cyan REF chips to drill inside.',
+            keyNum: '2',
+            icon: <ShieldCheck size={14} />,
+            title: 'Mainnet Equivalence',
+            desc: 'Cross-check local TAP-02 evaluation against live X Layer eval()/step() on a pinned dual-RPC block and export JSON proofs.',
+            cta: 'Run Mainnet Proof',
+            target: 'proof',
           },
           {
-            n: '03',
-            t: 'Prove Bit-Exact Against X Layer Mainnet',
-            d: 'Run mainnet eval()/step() equivalence verification on a pinned dual-RPC block and export a verifiable JSON audit certificate.',
+            keyNum: '3',
+            icon: <Code2 size={14} />,
+            title: 'SiliconHDL Studio',
+            desc: 'Edit Boolean & latch formulas to synthesize gate schematics, symbolic NAND netlists, and gas-free eth_call TapeOut preflights.',
+            cta: 'Synthesize Chip',
+            target: 'compiler',
           },
           {
-            n: '04',
-            t: 'Synthesize Custom Silicon with SiliconHDL',
-            d: 'Edit concise Boolean & latch formulas in HDL Foundry to see live synthesized schematics, readable NAND netlists, CSV truth tables, and live OKB TapeOut fees.',
-          },
-          {
-            n: '05',
-            t: 'Preflight, Deploy & Verify DeWEB Containers',
-            d: 'Simulate tapeout() gas-free via eth_call before broadcasting with OKX Wallet, and audit ERC-6551 DeWEB files with browser-native SHA-256.',
+            keyNum: '4-5',
+            icon: <Database size={14} />,
+            title: 'DeWEB & 478 CPU Index',
+            desc: 'Verify ERC-6551 chip container chunks via WebCrypto SHA-256 or browse all 478 deployed processor contracts on X Layer.',
+            cta: 'Browse 478 CPUs',
+            target: 'directory',
           },
         ];
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="SiliconScope User Guide">
-      <div className="modal-dialog">
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="SiliconScope Manual">
+      <div className="modal-dialog" style={{ maxWidth: '640px' }}>
         <div className="modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <BookOpen size={16} color="var(--accent)" />
+            <BookOpen size={15} color="var(--accent)" />
             <h2 className="modal-title">
-              {lang === 'zh' ? 'SiliconScope 操作手册' : 'SiliconScope Instrument Manual'}
+              {lang === 'zh' ? 'SiliconScope 快速上手指南' : 'SiliconScope Quick-Start Manual'}
             </h2>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">
@@ -313,35 +417,78 @@ export const QuickGuideModal: React.FC<QuickGuideModalProps> = ({ lang, onClose,
           </button>
         </div>
 
-        <div className="modal-body">
-          <div className="tier-stack">
-            {guideSteps.map((s) => (
-              <div key={s.n} className="guide-card">
-                <span className="badge badge-cobalt" style={{ marginTop: '2px' }}>
-                  {s.n}
-                </span>
-                <div>
-                  <div className="guide-card-title">{s.t}</div>
-                  <div className="guide-card-desc">{s.d}</div>
+        <div className="modal-body" style={{ gap: '12px' }}>
+          {/* Concise 3-Stage Architecture Pipeline Banner */}
+          <div className="manual-pipeline-bar">
+            <div className="manual-pipe-step">
+              <span className="manual-pipe-num">RPC</span>
+              <span>{lang === 'zh' ? 'OKX + dRPC 同块取网表' : 'Dual-RPC Pinned Fetch'}</span>
+            </div>
+            <ArrowRight size={12} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
+            <div className="manual-pipe-step">
+              <span className="manual-pipe-num">TAP-02</span>
+              <span>{lang === 'zh' ? '纯客户端门级求值仿真' : 'Client Gate Simulation'}</span>
+            </div>
+            <ArrowRight size={12} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
+            <div className="manual-pipe-step">
+              <span className="manual-pipe-num">PROOF</span>
+              <span>{lang === 'zh' ? '主网合约逐比特核验' : 'Bit-Exact Chain Proof'}</span>
+            </div>
+          </div>
+
+          {/* 2x2 Interactive Module Jump Cards */}
+          <div className="manual-bento-grid">
+            {cards.map((c) => (
+              <div key={c.keyNum} className="manual-bento-card">
+                <div className="manual-card-top">
+                  <span className="manual-card-icon">{c.icon}</span>
+                  <span className="manual-card-title">{c.title}</span>
+                  <span className="mod-key" style={{ marginLeft: 'auto' }}>
+                    {c.keyNum}
+                  </span>
                 </div>
+                <p className="manual-card-desc">{c.desc}</p>
+                {onNavigateModule && (
+                  <button
+                    type="button"
+                    className="manual-jump-btn"
+                    onClick={() => {
+                      onNavigateModule(c.target);
+                      onClose();
+                    }}
+                  >
+                    <span>{c.cta}</span>
+                    <ArrowRight size={11} />
+                  </button>
+                )}
               </div>
             ))}
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '4px' }}>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
-              {lang === 'zh' ? '关闭' : 'Close'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => {
-                onClose();
-                onStartDemo();
-              }}
-            >
-              {lang === 'zh' ? '运行 8 秒全流程演示' : 'Run 8s Live Auto Demo'}
-            </button>
+          {/* Shortcut Tip + Prominent Auto-Demo Footer */}
+          <div className="manual-footer-row">
+            <span className="manual-shortcut-hint">
+              {lang === 'zh'
+                ? '提示：按键盘数字键 1-6 可直接切换顶部模块；电路图支持拖拽漫游与 Ctrl+滚轮缩放。'
+                : 'Tip: Press keys 1-6 to switch modules; drag schematic to pan and Ctrl+Scroll to zoom.'}
+            </span>
+
+            <div style={{ display: 'flex', gap: '7px', flexShrink: 0 }}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
+                {lang === 'zh' ? '关闭' : 'Close'}
+              </button>
+              <button
+                type="button"
+                className="btn-autotest"
+                onClick={() => {
+                  onClose();
+                  onStartDemo();
+                }}
+              >
+                <Play size={11} fill="currentColor" />
+                <span>{lang === 'zh' ? '运行 8 秒自动实测' : 'Run 8s Auto-Test'}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
