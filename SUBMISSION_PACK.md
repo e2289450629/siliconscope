@@ -2,6 +2,7 @@
 
 > **Project Name:** SiliconScope  
 > **Live Demo URL:** https://siliconscope.vercel.app/  
+> **Demo Video URL:** https://youtu.be/6gD2T4o_nwg  
 > **GitHub Repository:** https://github.com/e2289450629/siliconscope  
 > **Tagline:** Onchain Circuit Analyzer, SiliconHDL-to-TAP-02 Compiler & Dual-RPC Bit-Exact Equivalence Workbench for TapeOut on OKX X Layer  
 > **Target Network:** OKX X Layer Mainnet (Chain ID `196`, TapeOut Area Code `2`)  

@@ -1,6 +1,7 @@
 # SiliconScope · OKX X Layer TapeOut Circuit Analyzer & TAP-02 Workbench
 
 > **Live Demo:** https://siliconscope.vercel.app/  
+> **Demo Video (2m47s):** https://youtu.be/6gD2T4o_nwg  
 > **GitHub Repository:** https://github.com/e2289450629/siliconscope  
 > **Target Network:** OKX X Layer Mainnet (Chain ID `196`, TapeOut Area Code `2`)
 
