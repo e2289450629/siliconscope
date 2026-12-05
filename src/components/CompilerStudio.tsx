@@ -23,9 +23,13 @@ import {
 } from '../engine/compiler';
 import { evaluateOneBeat } from '../engine/tap02';
 import {
+  CpuTransistorInfo,
+  encodeMintTransistorCalldata,
   encodeTapeoutCalldata,
+  fetchCpuTransistorInfo,
   fetchOnchainCircuitBundle,
   fetchTapeoutFee,
+  formatWeiToOkb,
   isValidEvmAddress,
   parseTapeTargetDetailed,
   probeDualOperators,
@@ -54,6 +58,17 @@ const ZH_PRESET_LABELS: Record<string, { full: string; short: string }> = {
   'threshold-gate': { full: '2/3 多签表决门 (组合逻辑)', short: '2/3 多签门' },
 };
 
+const QUICK_TARGET_CPUS = [
+  {
+    label: 'CPU #12 Tapeout (Open · Low Fee)',
+    address: '0x10af08dc3a03076d6e58054392c357ba22873c24',
+  },
+  {
+    label: 'CPU #0 OnlyTestXLayer',
+    address: '0x839bdd6fa7a66416a609a735e11de5411b98574e',
+  },
+];
+
 interface CompilerStudioProps {
   lang: Lang;
   theme?: 'light' | 'dark';
@@ -80,10 +95,12 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
   const [presetId, setPresetId] = useState(SILICON_PRESETS[0].id);
   const [circuitName, setCircuitName] = useState(SILICON_PRESETS[0].title);
   const [source, setSource] = useState(SILICON_PRESETS[0].source);
-  const [targetCpu, setTargetCpu] = useState('0x839bdd6fa7a66416a609a735e11de5411b98574e');
+  const [targetCpu, setTargetCpu] = useState(QUICK_TARGET_CPUS[0].address);
   const [copied, setCopied] = useState<'hex' | 'calldata' | null>(null);
 
   const [feeInfo, setFeeInfo] = useState<{ feeWei: bigint; feeOkb: string } | null>(null);
+  const [transistorInfo, setTransistorInfo] = useState<CpuTransistorInfo | null>(null);
+  const [mintingTransistors, setMintingTransistors] = useState(false);
   const [feeError, setFeeError] = useState<string | null>(null);
   const [loadingFee, setLoadingFee] = useState(false);
 
@@ -209,6 +226,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
     const trimmed = targetCpu.trim();
     if (!isValidEvmAddress(trimmed)) {
       setFeeInfo(null);
+      setTransistorInfo(null);
       setFeeError(
         lang === 'zh'
           ? '请输入有效的 42 位 0x X Layer 处理器合约地址。'
@@ -219,21 +237,26 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
     const reqId = ++feeReqRef.current;
     setLoadingFee(true);
     setFeeError(null);
-    fetchTapeoutFee(trimmed, undefined, customRpcUrl)
-      .then((res) => {
+    Promise.all([
+      fetchTapeoutFee(trimmed, undefined, customRpcUrl),
+      fetchCpuTransistorInfo(trimmed, walletSession?.address, undefined, customRpcUrl).catch(() => null),
+    ])
+      .then(([res, tInfo]) => {
         if (reqId !== feeReqRef.current) return;
         setFeeInfo({ feeWei: res.feeWei, feeOkb: res.feeOkb });
+        setTransistorInfo(tInfo);
         onFeeLoaded?.(res.feeOkb);
       })
       .catch((err) => {
         if (reqId !== feeReqRef.current) return;
         setFeeInfo(null);
+        setTransistorInfo(null);
         setFeeError(err instanceof Error ? err.message : String(err));
       })
       .finally(() => {
         if (reqId === feeReqRef.current) setLoadingFee(false);
       });
-  }, [targetCpu, customRpcUrl, onFeeLoaded]);
+  }, [targetCpu, customRpcUrl, onFeeLoaded, walletSession?.address, lang]);
 
   const handleSelectPreset = (id: string) => {
     const p = SILICON_PRESETS.find((x) => x.id === id);
@@ -285,6 +308,113 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
       setWalletError(err instanceof Error ? err.message : String(err));
     } finally {
       setPreflighting(false);
+    }
+  };
+
+  const handleMintTransistors = async (tokenId: 0 | 1, amount: number) => {
+    if (amount <= 0) return;
+    const trimmed = targetCpu.trim();
+    setWalletError(null);
+    setWalletStatus(null);
+    setTxHashSubmitted(null);
+
+    const fallbackWallet = walletSession?.provider ? null : getPreferredWallet();
+    const provider = walletSession?.provider ?? fallbackWallet?.provider;
+    const activeWalletName = walletSession?.walletName ?? fallbackWallet?.name ?? 'Wallet';
+    const activeWalletIcon =
+      walletSession?.walletIcon ?? fallbackWallet?.icon ?? FALLBACK_ICONS.generic;
+
+    if (!provider) {
+      setWalletError('No wallet extension detected. Install OKX Wallet or MetaMask to mint transistors on X Layer.');
+      return;
+    }
+
+    setMintingTransistors(true);
+    try {
+      const consensus = await probeDualOperators(customRpcUrl);
+      const [cpuVerify, freshInfo] = await Promise.all([
+        verifyIsRegisteredCpu(trimmed, consensus),
+        fetchCpuTransistorInfo(trimmed, walletSession?.address, consensus, customRpcUrl),
+      ]);
+      if (!cpuVerify.isCpu) {
+        throw new Error('Target address is not a registered TapeOut CPU on X Layer Factory.');
+      }
+      if (!freshInfo.isOkbNativeMint) {
+        throw new Error('This CPU uses BEM token minting. Switch to CPU #12 Tapeout for pure OKB minting.');
+      }
+      if (freshInfo.remaining < BigInt(amount)) {
+        throw new Error(`Not enough remaining transistor supply on this CPU (${freshInfo.remaining.toString()} left).`);
+      }
+
+      const accounts = walletSession?.address
+        ? [walletSession.address]
+        : ((await requestWithTimeout(provider.request({ method: 'eth_requestAccounts' }))) as string[]);
+      if (!accounts.length) throw new Error('Wallet connection cancelled');
+
+      try {
+        await provider.request({
+          method: 'wallet_switchEthereumChain',
+          params: [{ chainId: XLAYER_CONFIG.chainIdHex }],
+        });
+      } catch {
+        await provider.request({
+          method: 'wallet_addEthereumChain',
+          params: [
+            {
+              chainId: XLAYER_CONFIG.chainIdHex,
+              chainName: XLAYER_CONFIG.name,
+              nativeCurrency: { name: 'OKB', symbol: 'OKB', decimals: 18 },
+              rpcUrls: ['https://rpc.xlayer.tech'],
+              blockExplorerUrls: [XLAYER_CONFIG.explorerUrl],
+            },
+          ],
+        });
+      }
+
+      const activeChainHex = ((await provider.request({ method: 'eth_chainId' })) as string)?.toLowerCase();
+      if (activeChainHex !== XLAYER_CONFIG.chainIdHex) {
+        throw new Error(`Switch wallet to OKX X Layer Mainnet (196) before minting.`);
+      }
+
+      onWalletSessionChange?.({
+        walletId: walletSession?.walletId ?? fallbackWallet?.id,
+        walletName: activeWalletName,
+        walletIcon: activeWalletIcon,
+        address: accounts[0],
+        chainHex: XLAYER_CONFIG.chainIdHex,
+        provider,
+      });
+
+      const totalWei = freshInfo.protocolFeeWei + freshInfo.mintPriceWei * BigInt(amount);
+      const totalOkb = formatWeiToOkb(totalWei);
+      const kindLabel = tokenId === 0 ? 'NAND' : 'LATCH';
+      setWalletStatus(`Minting ${amount} ${kindLabel} transistor(s) via ${activeWalletName} (${totalOkb} OKB)...`);
+
+      const txHash = (await provider.request({
+        method: 'eth_sendTransaction',
+        params: [
+          {
+            from: accounts[0],
+            to: freshInfo.transistorAddress,
+            value: '0x' + totalWei.toString(16),
+            data: encodeMintTransistorCalldata(tokenId, amount),
+          },
+        ],
+      })) as string;
+
+      setTxHashSubmitted(txHash);
+      setWalletStatus(`Minted ${amount} ${kindLabel} transistor(s) on X Layer: ${txHash}`);
+
+      // Refresh transistor balance shortly after broadcast
+      window.setTimeout(() => {
+        void fetchCpuTransistorInfo(trimmed, accounts[0], undefined, customRpcUrl)
+          .then((updated) => setTransistorInfo(updated))
+          .catch(() => {});
+      }, 3500);
+    } catch (err) {
+      setWalletError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMintingTransistors(false);
     }
   };
 
@@ -645,9 +775,24 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
 
                 <div className="led-readout-box" style={{ gap: '9px' }}>
                   <div className="field-group">
-                    <label className="field-label" htmlFor="target-cpu-addr">
-                      {t.compTargetCpu}
-                    </label>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                      <label className="field-label" htmlFor="target-cpu-addr">
+                        {t.compTargetCpu}
+                      </label>
+                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                        {QUICK_TARGET_CPUS.map((c) => (
+                          <button
+                            key={c.address}
+                            type="button"
+                            className={`preset-btn ${targetCpu.trim().toLowerCase() === c.address ? 'active' : ''}`}
+                            style={{ height: '22px', fontSize: '10px', padding: '0 6px' }}
+                            onClick={() => setTargetCpu(c.address)}
+                          >
+                            {c.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                     <input
                       id="target-cpu-addr"
                       className="text-input"
@@ -660,6 +805,76 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
                       </span>
                     )}
                   </div>
+
+                  {transistorInfo && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        flexWrap: 'wrap',
+                        padding: '6px 8px',
+                        borderRadius: 'var(--r-xs)',
+                        background: 'var(--bg-surface)',
+                        border: '1px solid var(--border)',
+                        fontSize: '11px',
+                      }}
+                    >
+                      <div className="mono" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', color: 'var(--ink-secondary)' }}>
+                        <span>
+                          Supply Left:{' '}
+                          <strong style={{ color: transistorInfo.remaining > 0n ? 'var(--signal-hi)' : 'var(--fault)' }}>
+                            {transistorInfo.remaining.toLocaleString()}
+                          </strong>
+                        </span>
+                        {transistorInfo.walletNandBalance !== null && (
+                          <span>
+                            Your NANDs:{' '}
+                            <strong style={{ color: transistorInfo.walletNandBalance >= BigInt(compileResult.compiled.nandCount) ? 'var(--signal-hi)' : 'var(--copper)' }}>
+                              {transistorInfo.walletNandBalance.toString()}/{compileResult.compiled.nandCount}
+                            </strong>
+                          </span>
+                        )}
+                        {compileResult.compiled.latchCount > 0 && transistorInfo.walletLatchBalance !== null && (
+                          <span>
+                            LATCH:{' '}
+                            <strong style={{ color: transistorInfo.walletLatchBalance >= BigInt(compileResult.compiled.latchCount) ? 'var(--signal-hi)' : 'var(--copper)' }}>
+                              {transistorInfo.walletLatchBalance.toString()}/{compileResult.compiled.latchCount}
+                            </strong>
+                          </span>
+                        )}
+                      </div>
+
+                      {transistorInfo.isOkbNativeMint && transistorInfo.remaining > 0n && (
+                        <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                          {compileResult.compiled.nandCount > 0 && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ height: '24px', fontSize: '10.5px' }}
+                              disabled={mintingTransistors}
+                              onClick={() => void handleMintTransistors(0, compileResult.compiled.nandCount)}
+                            >
+                              {mintingTransistors ? <Loader2 size={11} className="spin" /> : null}
+                              Mint {compileResult.compiled.nandCount} NAND ({formatWeiToOkb(transistorInfo.protocolFeeWei + transistorInfo.mintPriceWei * BigInt(compileResult.compiled.nandCount))} OKB)
+                            </button>
+                          )}
+                          {compileResult.compiled.latchCount > 0 && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ height: '24px', fontSize: '10.5px' }}
+                              disabled={mintingTransistors}
+                              onClick={() => void handleMintTransistors(1, compileResult.compiled.latchCount)}
+                            >
+                              Mint {compileResult.compiled.latchCount} LATCH ({formatWeiToOkb(transistorInfo.protocolFeeWei + transistorInfo.mintPriceWei * BigInt(compileResult.compiled.latchCount))} OKB)
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                     <button

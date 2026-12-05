@@ -68,6 +68,14 @@ export const SEL = {
   step: '0xe8281a1a',
   tapeout: '0x7bd3ac1d',
   tapeoutFee: '0xadfb2b69',
+  transistors: '0x6fbd1719',
+  // Transistor ERC-1155 contract
+  mintTransistor: '0x1b2ef1ca',
+  mintPrice: '0x6817c76c',
+  protocolFee: '0xb0e21e8a',
+  supplyCap: '0x8f770ad0',
+  minted: '0x4f02c420',
+  balanceOf1155: '0x00fdd58e',
   // SiteRegistry & DomainBinding (TAP-10)
   fileInfo: '0x6c609107',
   read: '0xccaa7afb',
@@ -210,6 +218,22 @@ export interface TapeoutPreflightResult {
   message: string;
 }
 
+export interface CpuTransistorInfo {
+  cpuAddress: string;
+  transistorAddress: string;
+  isOkbNativeMint: boolean;
+  mintPriceWei: bigint;
+  protocolFeeWei: bigint;
+  supplyCap: bigint;
+  minted: bigint;
+  remaining: bigint;
+  walletNandBalance: bigint | null;
+  walletLatchBalance: bigint | null;
+}
+
+const BEACON_SLOT = '0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50';
+const OKB_TRANSISTOR_BEACON = '0x1059ad62cabb6a6925bb65aa617300556c60a51b';
+
 const MAX_ABI_DYNAMIC_BYTES = 4 * 1024 * 1024; // 4 MB guard against untrusted RPC
 const MAX_ABI_ARRAY_ITEMS = 128;
 
@@ -281,6 +305,11 @@ export function encodeTapeoutCalldata(
     padU256(nOut) +
     encodeBytesArg(netlist)
   );
+}
+
+export function encodeMintTransistorCalldata(tokenId: 0 | 1, amount: number | bigint): string {
+  // mint(uint256 id, uint256 amount) — id 0 = NAND, id 1 = LATCH
+  return SEL.mintTransistor + padU256(tokenId) + padU256(amount);
 }
 
 function encodeStringArg(str: string): string {
@@ -772,6 +801,61 @@ export async function fetchTapeoutFee(
     feeWei,
     feeOkb: formatWeiToOkb(feeWei),
     consensus: res.consensus,
+  };
+}
+
+/**
+ * Fetch the ERC-1155 Transistor contract metadata, open mint supply, fee pricing,
+ * and optional connected-wallet NAND/LATCH balances for an X Layer TapeOut CPU.
+ */
+export async function fetchCpuTransistorInfo(
+  cpuAddress: string,
+  walletAddress?: string,
+  existingConsensus?: ConsensusProof,
+  customRpcUrl?: string
+): Promise<CpuTransistorInfo> {
+  if (!isValidEvmAddress(cpuAddress)) {
+    throw new Error('Invalid X Layer processor contract address');
+  }
+  const consensus = existingConsensus ?? (await probeDualOperators(customRpcUrl));
+  const tAddrRes = await ethCall(cpuAddress, SEL.transistors, consensus);
+  const transistorAddress = decodeAbiAddress(tAddrRes.value);
+  const c = tAddrRes.consensus;
+
+  const hasWallet = Boolean(walletAddress && isValidEvmAddress(walletAddress));
+  const calls = [
+    consensusRpcRead('eth_getStorageAt', [transistorAddress, BEACON_SLOT], c),
+    ethCall(transistorAddress, SEL.mintPrice, c),
+    ethCall(transistorAddress, SEL.protocolFee, c),
+    ethCall(transistorAddress, SEL.supplyCap, c),
+    ethCall(transistorAddress, SEL.minted, c),
+    hasWallet
+      ? ethCall(transistorAddress, SEL.balanceOf1155 + padAddress(walletAddress!) + padU256(0), c)
+      : Promise.resolve(null),
+    hasWallet
+      ? ethCall(transistorAddress, SEL.balanceOf1155 + padAddress(walletAddress!) + padU256(1), c)
+      : Promise.resolve(null),
+  ] as const;
+
+  const [beaconRes, mpRes, pfRes, capRes, mintedRes, bal0Res, bal1Res] = await Promise.all(calls);
+  const beaconAddr = decodeAbiAddress(beaconRes.value);
+  const mintPriceWei = decodeAbiUint(mpRes.value, 0);
+  const protocolFeeWei = decodeAbiUint(pfRes.value, 0);
+  const supplyCap = decodeAbiUint(capRes.value, 0);
+  const minted = decodeAbiUint(mintedRes.value, 0);
+  const remaining = supplyCap > minted ? supplyCap - minted : 0n;
+
+  return {
+    cpuAddress: cpuAddress.toLowerCase(),
+    transistorAddress,
+    isOkbNativeMint: beaconAddr === OKB_TRANSISTOR_BEACON,
+    mintPriceWei,
+    protocolFeeWei,
+    supplyCap,
+    minted,
+    remaining,
+    walletNandBalance: bal0Res ? decodeAbiUint(bal0Res.value, 0) : null,
+    walletLatchBalance: bal1Res ? decodeAbiUint(bal1Res.value, 0) : null,
   };
 }
 
