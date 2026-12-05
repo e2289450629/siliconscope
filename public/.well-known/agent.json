@@ -1,0 +1,82 @@
+{
+  "schema": "https://a2a-protocol.org/schema/agent-card/v1",
+  "name": "SiliconScope",
+  "description": "Zero-server client-side TAP-02 onchain circuit analyzer, composable 0x02 REF SiliconHDL compiler, dual-RPC bit-exact equivalence prover, and TAP-10 DeWEB SHA-256 sandbox verifier for TapeOut Protocol on OKX X Layer Mainnet (Chain ID 196).",
+  "url": "https://siliconscope.vercel.app/",
+  "version": "3.5.0",
+  "documentationUrl": "https://siliconscope.vercel.app/llms.txt",
+  "repositoryUrl": "https://github.com/e2289450629/siliconscope",
+  "provider": {
+    "organization": "SiliconScope Open-Source Contributors",
+    "url": "https://github.com/e2289450629/siliconscope"
+  },
+  "architecture": {
+    "runtime": "client-side-static-web",
+    "backendRequired": false,
+    "pricing": "free-open-source-mit",
+    "network": {
+      "name": "OKX X Layer Mainnet",
+      "chainId": 196,
+      "tapeOutAreaCode": 2,
+      "rpcQuorum": [
+        "https://rpc.xlayer.tech",
+        "https://xlayer.drpc.org"
+      ]
+    }
+  },
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "stateTransitionHistory": false,
+    "deepLinkInvocation": true
+  },
+  "skills": [
+    {
+      "id": "tap02-circuit-probe",
+      "name": "Inspect & Simulate Onchain TAP-02 Circuit",
+      "description": "Decode binary NAND/LATCH/REF netlists on OKX X Layer, render live gate schematics, drive DIP inputs, and inspect timing waveforms.",
+      "entryUrlTemplate": "https://siliconscope.vercel.app/?target={tapeName}",
+      "examples": [
+        "https://siliconscope.vercel.app/?target=7.2.12.tape",
+        "https://siliconscope.vercel.app/?target=1.2.1.tape"
+      ]
+    },
+    {
+      "id": "tap02-mainnet-equivalence",
+      "name": "TAP-02 §7 Bit-Exact Mainnet Equivalence Proof",
+      "description": "Cross-verify local TAP-02 evaluation against OKX X Layer eval()/step() under dual-RPC pinned-block quorum and export SHA-256 sealed (optionally EIP-191 signed) JSON proof certificates.",
+      "entryUrlTemplate": "https://siliconscope.vercel.app/?target={tapeName}&view=proof",
+      "examples": [
+        "https://siliconscope.vercel.app/?target=7.2.12.tape&view=proof",
+        "https://siliconscope.vercel.app/?target=1.2.0.tape&view=proof"
+      ]
+    },
+    {
+      "id": "siliconhdl-ref-compiler",
+      "name": "Composable 0x02 REF SiliconHDL Compiler & X Layer TapeOut",
+      "description": "Synthesize Boolean/latch HDL with cross-CPU 0x02 REF onchain IP imports, mint ERC-1155 transistors with OKB, run preflight eth_call checks, and deploy via OKX Wallet / MetaMask.",
+      "entryUrlTemplate": "https://siliconscope.vercel.app/?view=compiler"
+    },
+    {
+      "id": "tap10-deweb-sandbox-audit",
+      "name": "TAP-10 DeWEB SHA-256 Verifier & Isolated Sandbox",
+      "description": "Stream files from X Layer SiteRegistry ERC-6551 containers, verify native browser SHA-256 integrity, preview HTML/SVG apps in an isolated sandbox, and package local assets into 24 KB chunk manifests.",
+      "entryUrlTemplate": "https://siliconscope.vercel.app/?target={tapeName}&view=deweb",
+      "examples": [
+        "https://siliconscope.vercel.app/?target=1.2.476.tape&view=deweb",
+        "https://siliconscope.vercel.app/?target=1.2.2.tape&view=deweb"
+      ]
+    }
+  ],
+  "verifiedContracts": {
+    "ProcessorFactory": "0x1f09daefa827f02cbb40967cc91b259763760761",
+    "ContainerOpener": "0x536add8f30f03b69f6fbf29d425a816a0dc50106",
+    "SiteRegistry": "0xd6efb7adcc9c83dc4924ad56f6a8e4e969b9adb6",
+    "DomainBinding": "0x68809fd2fb343aa57d0aeb7f33defe477c9666f9",
+    "LiveMainnetProofCircuit": {
+      "canonicalName": "7.2.12.tape",
+      "txHash": "0x7f397df892cfff04f951a29b0d5b09e136991238b558833188d238d4a45e041f",
+      "blockNumber": 77682482
+    }
+  }
+}

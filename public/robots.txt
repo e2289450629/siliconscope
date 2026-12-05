@@ -1,0 +1,18 @@
+User-agent: *
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+Sitemap: https://siliconscope.vercel.app/sitemap.xml
+# AI / LLM structured index: https://siliconscope.vercel.app/llms.txt
+# Agent Discovery card: https://siliconscope.vercel.app/.well-known/agent.json

@@ -433,8 +433,12 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
                 onSubmit={(e) => {
                   e.preventDefault();
                   const clean = rpcDraft.trim();
-                  if (clean && !/^https?:\/\/\S+$/i.test(clean)) {
-                    setRpcErr('URL must start with https:// or http://');
+                  const isSafeRpc =
+                    !clean ||
+                    /^https:\/\/\S+$/i.test(clean) ||
+                    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?$/i.test(clean);
+                  if (!isSafeRpc) {
+                    setRpcErr('Custom RPC must use https:// (or http://localhost for local nodes)');
                     return;
                   }
                   setRpcErr(null);

@@ -122,6 +122,10 @@ export const XLayerWalletModal: React.FC<XLayerWalletModalProps> = ({
         chainHex: chain,
         provider: target.provider,
       });
+      // Auto-close smoothly after fresh connection so user returns straight to workbench
+      window.setTimeout(() => {
+        onClose();
+      }, 480);
     } catch (err) {
       if (seq !== attemptSeqRef.current) return;
       setWalletErr(err instanceof Error ? err.message : String(err));

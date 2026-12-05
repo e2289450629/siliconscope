@@ -1,0 +1,33 @@
+# SiliconScope
+
+> Zero-server, pure-client TAP-02 onchain circuit analyzer, composable `0x02 REF` SiliconHDL compiler, dual-RPC bit-exact equivalence prover, and TAP-10 DeWEB SHA-256 sandbox verifier built for the TapeOut Protocol on OKX X Layer Mainnet (Chain ID 196, Area Code 2).
+
+- Live App: https://siliconscope.vercel.app/
+- Source Code (MIT): https://github.com/e2289450629/siliconscope
+- Demo Video (2m47s): https://youtu.be/6gD2T4o_nwg
+- Agent Discovery Card (A2A): https://siliconscope.vercel.app/.well-known/agent.json
+- Target Network: OKX X Layer Mainnet (`chainId: 196`, RPCs: `https://rpc.xlayer.tech` + `https://xlayer.drpc.org`)
+
+## Core Capabilities
+1. **Wafer & Logic Bench (`/?target=<circuit>`)**: Decodes TAP-02 binary netlists (`0x00 NAND`, `0x01 LATCH`, recursive `0x02 REF`), renders interactive SVG gate schematics with live copper signal flow, DIP switches, timing oscilloscope, and clickable truth tables.
+2. **Mainnet Equivalence Prover (`/?target=<circuit>&view=proof`)**: Enforces TAP-10 §4.1 dual-RPC pinned-block quorum (OKX Primary RPC + dRPC), compares local evaluation bit-for-bit against X Layer `eval()` / `step()`, seals JSON audit certificates with WebCrypto `SHA-256`, supports optional EIP-191 wallet attestation (`Sign Proof`), and independently verifies imported certificates (`Verify JSON`).
+3. **Composable SiliconHDL Studio (`/?view=compiler`)**: Compiles combinational, sequential (`latch`/`next`), and composable onchain IP (`use alias = ref 1.2.0.tape`) into minimal TAP-02 bytecode with double-negation peephole optimization and dead-gate pruning, displays live ERC-1155 NAND/LATCH balances, supports 1-click OKB transistor minting, wallet-free `eth_call` preflight, and direct OKX Wallet / MetaMask `tapeout()`.
+4. **TAP-10 DeWEB Sandbox & Asset Packager (`/?target=1.2.476.tape&view=deweb`)**: Streams raw chunks from X Layer `SiteRegistry`, verifies byte-for-byte native browser `SHA-256`, renders HTML/SVG DeWEB apps inside an opaque `sandbox="allow-scripts"` iframe, and packages local static assets into 24 KB TAP-10 upload manifests.
+5. **Paginated CPU Registry (`/?view=directory`)**: Paginates all 485+ deployed CPUs on X Layer `ProcessorFactory`, checks ERC-1967 proxy implementation seals, and probes multiple circuits per CPU (`#1`, `#2`, `#3`, `#N`).
+
+## Live Mainnet Proof (Taped Out via SiliconScope)
+- Canonical `.tape` Name: `7.2.12.tape` (CPU #12 `Tapeout`, Circuit #7)
+- Deep Link: https://siliconscope.vercel.app/?target=7.2.12.tape&view=proof
+- Mainnet Transaction (Block #77,682,482): https://www.oklink.com/xlayer/tx/0x7f397df892cfff04f951a29b0d5b09e136991238b558833188d238d4a45e041f
+- Architecture: 1-Bit Composable Full Adder (123 bytes, 7 local NANDs + 2x cross-CPU `0x02 REF` calls into `1.2.0.tape`, 8/8 vectors verified bit-exact onchain).
+
+## Verified OKX X Layer Mainnet Contracts (Chain ID 196)
+- ProcessorFactory: `0x1f09daefa827f02cbb40967cc91b259763760761`
+- ContainerOpener (ERC-6551): `0x536add8f30f03b69f6fbf29d425a816a0dc50106`
+- SiteRegistry (DeWEB Proxy): `0xd6efb7adcc9c83dc4924ad56f6a8e4e969b9adb6`
+- DomainBinding (Proxy): `0x68809fd2fb343aa57d0aeb7f33defe477c9666f9`
+- Verified Reference Circuits: `1.2.0.tape` (OnlyTestXLayer #1), `7.2.12.tape` (SiliconScope REF Full Adder #7), `1.2.1.tape` (My4004 #1), `1.2.2.tape` (Xehemoth #1), `1.2.476.tape` (TapeGate #1).
+
+## Conformance & Security
+- Passes all 256 official `TapeOutProtocol/TAPs` TAP-02 `popcount8_3151` vectors, 8 invalid-netlist rejections, 5 LSB bit-packing cases, and live X Layer mainnet integration tests (14/14 Vitest tests green).
+- Zero backend servers, zero private-key handling, strict `isCPU()` + chainId `0xc4` guards before any wallet signature, CSP + HSTS hardened.

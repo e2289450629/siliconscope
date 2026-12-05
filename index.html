@@ -3,7 +3,49 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SiliconScope - OKX X Layer Onchain Silicon Verification & TapeOut Suite</title>
+    <title>SiliconScope — OKX X Layer TAP-02 Circuit Analyzer, SiliconHDL Compiler &amp; DeWEB Verifier</title>
+    <meta
+      name="description"
+      content="Zero-server hardware workbench for TapeOut Protocol on OKX X Layer (Chain ID 196). Inspect live onchain TAP-02 netlists, compile composable 0x02 REF SiliconHDL, mint transistors, verify bit-exact mainnet equivalence, and preview SHA-256 verified DeWEB containers."
+    />
+    <meta
+      name="keywords"
+      content="SiliconScope, OKX X Layer, TapeOut Protocol, TAP-02, TAP-10, DeWEB, SiliconHDL, onchain circuit analyzer, NAND netlist compiler, ERC-6551 container, Chain ID 196, Web3 EDA"
+    />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="theme-color" content="#1d3b58" />
+    <link rel="canonical" href="https://siliconscope.vercel.app/" />
+    <link rel="alternate" type="text/plain" title="LLMs.txt" href="https://siliconscope.vercel.app/llms.txt" />
+
+    <!-- Open Graph / Telegram / Discord -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="SiliconScope" />
+    <meta
+      property="og:title"
+      content="SiliconScope — OKX X Layer Onchain Silicon Analyzer, Compiler &amp; DeWEB Verifier"
+    />
+    <meta
+      property="og:description"
+      content="Inspect 485+ live X Layer TapeOut processors, compile composable 0x02 REF SiliconHDL chips, prove bit-exact mainnet equivalence under dual-RPC quorum, and preview SHA-256 verified DeWEB apps."
+    />
+    <meta property="og:url" content="https://siliconscope.vercel.app/" />
+    <meta property="og:image" content="https://siliconscope.vercel.app/og-cover.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="SiliconScope cleanroom EDA workbench inspecting live OKX X Layer TAP-02 circuits" />
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="SiliconScope — OKX X Layer TAP-02 Silicon Workbench &amp; Composable HDL Compiler"
+    />
+    <meta
+      name="twitter:description"
+      content="Zero-server onchain gate analyzer, 0x02 REF SiliconHDL compiler, dual-RPC TAP-02 §7 equivalence prover, and isolated TAP-10 DeWEB sandbox for OKX X Layer."
+    />
+    <meta name="twitter:image" content="https://siliconscope.vercel.app/og-cover.png" />
+
     <link
       rel="icon"
       type="image/svg+xml"
@@ -18,6 +60,68 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+
+    <!-- Structured Data (SEO / GEO / AEO) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            "name": "SiliconScope",
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "Web",
+            "url": "https://siliconscope.vercel.app/",
+            "codeRepository": "https://github.com/e2289450629/siliconscope",
+            "license": "https://opensource.org/licenses/MIT",
+            "isAccessibleForFree": true,
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "description": "Zero-server client-side TAP-02 onchain circuit analyzer, composable 0x02 REF SiliconHDL compiler, dual-RPC bit-exact equivalence prover, and TAP-10 DeWEB SHA-256 sandbox verifier built for the TapeOut Protocol on OKX X Layer Mainnet (Chain ID 196).",
+            "featureList": [
+              "TAP-02 NAND, LATCH, and recursive 0x02 REF binary netlist decoder and SVG schematic simulator",
+              "TAP-10 §4.1 Dual-RPC pinned-block quorum across OKX Primary RPC and dRPC",
+              "TAP-02 §7 bit-exact mainnet equivalence prover with SHA-256 commitment and EIP-191 wallet attestation",
+              "Composable 0x02 REF SiliconHDL compiler with native ERC-1155 transistor minting and X Layer tapeout()",
+              "Isolated TAP-10 DeWEB HTML/SVG sandbox browser and 24 KB chunk asset packager",
+              "Paginated multi-circuit explorer for 485+ deployed X Layer ProcessorFactory CPUs"
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What is SiliconScope on OKX X Layer?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "SiliconScope is a zero-server, pure-client hardware engineering workbench for the TapeOut Protocol on OKX X Layer Mainnet (Chain ID 196). It decodes TAP-02 binary netlists, compiles composable 0x02 REF SiliconHDL circuits, proves bit-exact equivalence against live X Layer eval()/step() contracts under OKX + dRPC dual-RPC quorum, and verifies ERC-6551 DeWEB containers with browser-native SHA-256."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does SiliconScope verify onchain TapeOut circuits without a backend server?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "SiliconScope connects directly from the browser to two independent X Layer RPC operators (OKX Primary RPC and dRPC) pinned to the same block number per TAP-10 §4.1, verifies ProcessorFactory.isCPU() and ERC-1967 implementation seals, evaluates the binary TAP-02 netlist locally, and compares every output and latch bit against X Layer's live eval()/step() contract calls."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can SiliconScope compile and deploy real composable 0x02 REF circuits to X Layer Mainnet?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. SiliconHDL Studio supports importing existing X Layer circuits via 'use alias = ref 1.2.0.tape', emits canonical 0x02 REF bytecode with peephole and dead-gate optimization, lets users mint ERC-1155 NAND/LATCH transistors with OKB, preflight-simulates tapeout(), and deploys directly via OKX Wallet or MetaMask. Live proof: circuit 7.2.12.tape (block #77,682,482) reuses 1.2.0.tape twice via 0x02 REF and passes 8/8 Full Adder vectors on mainnet."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

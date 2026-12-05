@@ -405,12 +405,14 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
       setTxHashSubmitted(txHash);
       setWalletStatus(`Minted ${amount} ${kindLabel} transistor(s) on X Layer: ${txHash}`);
 
-      // Refresh transistor balance shortly after broadcast
-      window.setTimeout(() => {
+      // Refresh transistor balance twice after broadcast to catch block confirmation reliably
+      const refreshBal = () => {
         void fetchCpuTransistorInfo(trimmed, accounts[0], undefined, customRpcUrl)
           .then((updated) => setTransistorInfo(updated))
           .catch(() => {});
-      }, 3500);
+      };
+      window.setTimeout(refreshBal, 2500);
+      window.setTimeout(refreshBal, 6000);
     } catch (err) {
       setWalletError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -523,6 +525,13 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
           ? `已提交至 X Layer 主网，交易哈希：${txHash}`
           : `Submitted tapeout() on X Layer: ${txHash}`
       );
+      const refreshAfterTapeout = () => {
+        void fetchCpuTransistorInfo(trimmed, accounts[0], undefined, customRpcUrl)
+          .then((updated) => setTransistorInfo(updated))
+          .catch(() => {});
+      };
+      window.setTimeout(refreshAfterTapeout, 2500);
+      window.setTimeout(refreshAfterTapeout, 6000);
     } catch (err) {
       setWalletError(err instanceof Error ? err.message : String(err));
     }

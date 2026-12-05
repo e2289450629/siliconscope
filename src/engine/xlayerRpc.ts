@@ -794,7 +794,8 @@ export async function fetchCpuWindow(
         index,
         address,
         name: decodeAbiString(nameRes.value) || `CPU #${index}`,
-        circuitCount: Math.max(0, nextId - 1),
+        // TapeOut Circuit contracts increment nextId before minting (0 when empty, N when 1..N exist)
+        circuitCount: Math.max(0, nextId),
       };
     })
   );
