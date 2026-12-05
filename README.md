@@ -24,6 +24,19 @@ SiliconScope is not just a read-only viewer: we compiled our **`Composable 1-Bit
 
 ---
 
+## Live Product Preview (OKX X Layer Mainnet)
+
+### 1. Live Gate-Level Wafer Bench & Oscilloscope (`7.2.12.tape` Composable `0x02 REF` Chip)
+![SiliconScope Live Wafer & Logic Bench inspecting 7.2.12.tape on OKX X Layer](docs/screenshots/01-bench-7212-ref.png)
+
+### 2. Composable `0x02 REF` SiliconHDL Studio & Native ERC-1155 Minting
+![SiliconScope Composable 0x02 REF SiliconHDL Compiler Studio](docs/screenshots/02-compiler-ref-studio.png)
+
+### 3. TAP-10 DeWEB Isolated Sandbox Browser & SHA-256 Digest Audit (`TapeGate #1`)
+![SiliconScope TAP-10 DeWEB Live Sandbox running TapeGate Agent onchain](docs/screenshots/03-deweb-sandbox-tapegate.png)
+
+---
+
 ## Why SiliconScope Matters
 
 TapeOut turns X Layer into an onchain silicon wafer where every circuit NFT is a deterministic netlist of `NAND (0x00)`, `LATCH (0x01)`, and recursive `REF (0x02)` subcircuits (TAP-02), and every circuit container is an ERC-6551 DeWEB host (TAP-10).
