@@ -342,6 +342,7 @@ export type ManualJumpTarget = 'bench' | 'proof' | 'compiler' | 'directory';
 
 interface QuickGuideModalProps {
   lang: Lang;
+  cpuCount?: number;
   onClose: () => void;
   onStartDemo: () => void;
   onNavigateModule?: (target: ManualJumpTarget) => void;
@@ -349,10 +350,12 @@ interface QuickGuideModalProps {
 
 export const QuickGuideModal: React.FC<QuickGuideModalProps> = ({
   lang,
+  cpuCount,
   onClose,
   onStartDemo,
   onNavigateModule,
 }) => {
+  const liveCpus = cpuCount && cpuCount > 0 ? cpuCount : 485;
   const cards: Array<{
     keyNum: string;
     icon: React.ReactNode;
@@ -391,8 +394,8 @@ export const QuickGuideModal: React.FC<QuickGuideModalProps> = ({
             keyNum: '4-5',
             icon: <Database size={14} />,
             title: '链上容器与处理器目录',
-            desc: '对芯片绑定的链上文件做完整性哈希核验，或检索 X Layer 主网全部 478 台已登记处理器。',
-            cta: '浏览处理器',
+            desc: `对芯片绑定的链上文件做 SHA-256 校验与沙箱预览，或检索 X Layer 主网全部 ${liveCpus} 台已登记处理器。`,
+            cta: `浏览 ${liveCpus} 台 CPU`,
             target: 'directory',
           },
         ]
@@ -409,7 +412,7 @@ export const QuickGuideModal: React.FC<QuickGuideModalProps> = ({
             keyNum: '2',
             icon: <ShieldCheck size={14} />,
             title: 'Mainnet Equivalence',
-            desc: 'Verify local netlist evaluation against live X Layer contract outputs on a pinned block and export JSON certificates.',
+            desc: 'Verify local netlist evaluation against live X Layer contract outputs on a pinned block and sign or export JSON audit certificates.',
             cta: 'Run Mainnet Proof',
             target: 'proof',
           },
@@ -417,16 +420,16 @@ export const QuickGuideModal: React.FC<QuickGuideModalProps> = ({
             keyNum: '3',
             icon: <Code2 size={14} />,
             title: 'SiliconHDL Studio',
-            desc: 'Choose Full Adder, Counter, or Multisig templates to synthesize gate schematics, truth tables, and preflight deployments.',
+            desc: 'Compose circuits with 0x02 REF onchain IP, Full Adder, Counter, or Multisig presets and preflight deployments on X Layer.',
             cta: 'Synthesize Chip',
             target: 'compiler',
           },
           {
             keyNum: '4-5',
             icon: <Database size={14} />,
-            title: 'DeWEB & 478 CPU Index',
-            desc: 'Audit onchain container file hashes directly in your browser or explore all 478 deployed processors on X Layer.',
-            cta: 'Browse 478 CPUs',
+            title: `DeWEB & ${liveCpus} CPU Index`,
+            desc: `Verify & preview live DeWEB HTML apps in a sandbox, package assets, or paginate all ${liveCpus} deployed processors on X Layer.`,
+            cta: `Browse ${liveCpus} CPUs`,
             target: 'directory',
           },
         ];

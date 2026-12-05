@@ -95,7 +95,7 @@ const RAW_SNAPSHOTS: RawSnapshotSpec[] = [
     isContainerOpened: true,
     isContainerLive: true,
     dewebPathCount: 2,
-    dewebPaths: [],
+    dewebPaths: ['index.html', '.well-known/taperelay.json'],
   },
   {
     cpuIndex: 476,
@@ -114,7 +114,7 @@ const RAW_SNAPSHOTS: RawSnapshotSpec[] = [
     isContainerOpened: true,
     isContainerLive: false,
     dewebPathCount: 1,
-    dewebPaths: [],
+    dewebPaths: ['index.html'],
   },
   {
     cpuIndex: null,

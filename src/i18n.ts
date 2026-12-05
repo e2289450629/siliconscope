@@ -113,7 +113,7 @@ export const I18N = {
     // DeWEB Audit View
     dewebTitle: 'TAP-10 DeWEB Container Chunks & SHA-256 Digest Check',
     dewebEmpty:
-      'This processor container stores 0 files. Switch to OnlyTestXLayer #1 or TapeGate #1 below to audit live onchain files.',
+      'This processor container stores 0 files. Switch to TapeGate #1, Xehemoth #1, or OnlyTestXLayer #1 above to inspect live onchain DeWEB assets.',
     dewebHint: 'Select an onchain file path below to read chunks and verify integrity:',
     dewebVerified: 'Onchain file SHA-256 hash verified',
     // Compiler Studio View
@@ -130,7 +130,7 @@ export const I18N = {
     // Processor Registry View
     dirSealTitle: 'ERC-1967 Proxy Implementation Seals & Custom Consensus RPC',
     dirCpuTitle: 'OKX X Layer Deployed Processor Index',
-    dirLookupPlaceholder: 'Index 0..479',
+    dirLookupPlaceholder: 'Index 0..N',
     dirLookupBtn: 'Jump',
     dirFilterNonEmpty: 'Non-Empty Only',
     dirInspect: 'Probe #1',

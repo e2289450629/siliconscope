@@ -1,8 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Database,
   ExternalLink,
   Loader2,
@@ -29,6 +31,8 @@ interface XLayerDirectoryProps {
   onSelectCpuCircuit: (cpuIndex: number, circuitId: number) => void;
 }
 
+const PAGE_SIZE = 12;
+
 export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
   lang,
   seal,
@@ -43,18 +47,100 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
   const [rpcDraft, setRpcDraft] = useState(customRpcUrl);
   const [rpcErr, setRpcErr] = useState<string | null>(null);
   const [onlyNonEmpty, setOnlyNonEmpty] = useState(false);
+  const [sortOrder, setSortOrder] = useState<'newest' | 'genesis'>('genesis');
+  const [page, setPage] = useState(0);
+  const [pageItems, setPageItems] = useState<CpuSummary[]>([]);
+  const [loadingPage, setLoadingPage] = useState(false);
+  const [pageErr, setPageErr] = useState<string | null>(null);
+  const [filterText, setFilterText] = useState('');
   const [lookupIdx, setLookupIdx] = useState('');
   const [lookingUp, setLookingUp] = useState(false);
   const [lookedUpCpu, setLookedUpCpu] = useState<CpuSummary | null>(null);
   const [lookupErr, setLookupErr] = useState<string | null>(null);
 
+  const pageCacheRef = useRef<Map<string, CpuSummary[]>>(new Map());
+  const reqSeqRef = useRef(0);
+
+  const totalCpus = seal?.cpuCount ?? 0;
+  const totalPages = Math.max(1, Math.ceil(totalCpus / PAGE_SIZE));
+
+  const computePageIndices = useCallback(
+    (pageNum: number, order: 'newest' | 'genesis', count: number): number[] => {
+      if (count <= 0) return [];
+      if (order === 'genesis') {
+        const start = pageNum * PAGE_SIZE;
+        const end = Math.min(count, start + PAGE_SIZE);
+        const out: number[] = [];
+        for (let i = start; i < end; i++) out.push(i);
+        return out;
+      }
+      const endDesc = count - 1 - pageNum * PAGE_SIZE;
+      const startDesc = Math.max(0, endDesc - PAGE_SIZE + 1);
+      const out: number[] = [];
+      for (let i = endDesc; i >= startDesc; i--) out.push(i);
+      return out;
+    },
+    []
+  );
+
+  // Clear local page cache when custom RPC changes
+  useEffect(() => {
+    pageCacheRef.current.clear();
+  }, [customRpcUrl]);
+
+  useEffect(() => {
+    if (totalCpus <= 0) return;
+    const clampedPage = Math.min(page, totalPages - 1);
+    const cacheKey = `${customRpcUrl}::${sortOrder}::${clampedPage}::${totalCpus}`;
+    const cached = pageCacheRef.current.get(cacheKey);
+    if (cached) {
+      setPageItems(cached);
+      setPageErr(null);
+      return;
+    }
+
+    const indices = computePageIndices(clampedPage, sortOrder, totalCpus);
+    if (indices.length === 0) return;
+
+    const seq = ++reqSeqRef.current;
+    setLoadingPage(true);
+    setPageErr(null);
+    void fetchCpuWindow(indices, seal?.consensus, customRpcUrl || undefined)
+      .then((res) => {
+        if (seq !== reqSeqRef.current) return;
+        pageCacheRef.current.set(cacheKey, res);
+        setPageItems(res);
+      })
+      .catch((err) => {
+        if (seq !== reqSeqRef.current) return;
+        setPageErr(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (seq === reqSeqRef.current) setLoadingPage(false);
+      });
+  }, [page, sortOrder, totalCpus, totalPages, seal?.consensus, customRpcUrl, computePageIndices]);
+
+  const activeRows = pageItems.length > 0 ? pageItems : cpus;
+
   const displayedCpus = useMemo(() => {
-    const base =
-      lookedUpCpu && !cpus.some((c) => c.index === lookedUpCpu.index)
-        ? [lookedUpCpu, ...cpus]
-        : cpus;
-    return onlyNonEmpty ? base.filter((c) => c.circuitCount > 0) : base;
-  }, [cpus, lookedUpCpu, onlyNonEmpty]);
+    let base =
+      lookedUpCpu && !activeRows.some((c) => c.index === lookedUpCpu.index)
+        ? [lookedUpCpu, ...activeRows]
+        : activeRows;
+    if (onlyNonEmpty) {
+      base = base.filter((c) => c.circuitCount > 0);
+    }
+    const q = filterText.trim().toLowerCase();
+    if (q) {
+      base = base.filter(
+        (c) =>
+          c.name.toLowerCase().includes(q) ||
+          c.address.toLowerCase().includes(q) ||
+          `#${c.index}`.includes(q)
+      );
+    }
+    return base;
+  }, [activeRows, lookedUpCpu, onlyNonEmpty, filterText]);
 
   const handleLookupCpu = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,6 +161,8 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
     }
   };
 
+  const maxIndexLabel = totalCpus > 0 ? `Index 0..${totalCpus - 1}` : 'Index 0..484';
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
       <section className="surface-card">
@@ -91,14 +179,41 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            <div className="seg-control" role="tablist" aria-label="CPU sort order">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sortOrder === 'genesis'}
+                className={`seg-btn ${sortOrder === 'genesis' ? 'active' : ''}`}
+                onClick={() => {
+                  setSortOrder('genesis');
+                  setPage(0);
+                }}
+              >
+                Genesis 0..
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sortOrder === 'newest'}
+                className={`seg-btn ${sortOrder === 'newest' ? 'active' : ''}`}
+                onClick={() => {
+                  setSortOrder('newest');
+                  setPage(0);
+                }}
+              >
+                Newest
+              </button>
+            </div>
+
             <form onSubmit={(e) => void handleLookupCpu(e)} style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
               <input
                 type="number"
                 min={0}
                 max={seal ? seal.cpuCount - 1 : 99999}
                 className="text-input"
-                style={{ height: '28px', width: '112px', fontSize: '11.5px' }}
-                placeholder={t.dirLookupPlaceholder}
+                style={{ height: '28px', width: '116px', fontSize: '11.5px' }}
+                placeholder={maxIndexLabel}
                 value={lookupIdx}
                 onChange={(e) => setLookupIdx(e.target.value)}
                 aria-label="Lookup CPU index"
@@ -107,6 +222,16 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
                 {lookingUp ? <Loader2 size={11} className="spin" /> : <Search size={11} />} {t.dirLookupBtn}
               </button>
             </form>
+
+            <input
+              type="text"
+              className="text-input"
+              style={{ height: '28px', width: '140px', fontSize: '11.5px' }}
+              placeholder="Filter name / 0x..."
+              value={filterText}
+              onChange={(e) => setFilterText(e.target.value)}
+              aria-label="Filter displayed CPUs"
+            />
 
             <button
               type="button"
@@ -117,15 +242,24 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
               {t.dirFilterNonEmpty}
             </button>
 
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => onRefresh()} disabled={loading}>
-              <RefreshCw size={12} className={loading ? 'spin' : undefined} />
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                pageCacheRef.current.clear();
+                onRefresh();
+              }}
+              disabled={loading || loadingPage}
+              aria-label="Refresh processor directory"
+            >
+              <RefreshCw size={12} className={loading || loadingPage ? 'spin' : undefined} />
             </button>
           </div>
         </div>
 
-        {lookupErr && (
+        {(lookupErr || pageErr) && (
           <div style={{ padding: '10px 12px 0' }}>
-            <div className="alert alert-fault">{lookupErr}</div>
+            <div className="alert alert-fault">{lookupErr ?? pageErr}</div>
           </div>
         )}
 
@@ -137,45 +271,123 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
                 <th>Name</th>
                 <th>Contract</th>
                 <th>Chips</th>
-                <th>Action</th>
+                <th>Probe Circuits</th>
               </tr>
             </thead>
             <tbody>
-              {displayedCpus.map((cpu) => (
-                <tr key={cpu.index}>
-                  <td className="tabular" style={{ color: 'var(--accent-ink)', fontWeight: 700 }}>
-                    #{cpu.index}
-                  </td>
-                  <td style={{ color: 'var(--ink-primary)', fontWeight: 600 }}>{cpu.name}</td>
-                  <td>
-                    {cpu.address.slice(0, 10)}...{cpu.address.slice(-6)}
-                  </td>
-                  <td className="tabular">{cpu.circuitCount}</td>
-                  <td>
-                    <div style={{ display: 'flex', gap: '5px' }}>
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${cpu.circuitCount > 0 ? 'btn-secondary' : 'btn-ghost'}`}
-                        disabled={cpu.circuitCount === 0}
-                        onClick={() => onSelectCpuCircuit(cpu.index, 1)}
-                      >
-                        {t.dirInspect} <ArrowUpRight size={11} />
-                      </button>
-                      <a
-                        href={`${XLAYER_CONFIG.explorerUrl}/address/${cpu.address}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="btn btn-ghost btn-sm"
-                        style={{ textDecoration: 'none' }}
-                      >
-                        <ExternalLink size={11} />
-                      </a>
-                    </div>
+              {loadingPage && displayedCpus.length === 0 ? (
+                <tr>
+                  <td colSpan={5} style={{ textAlign: 'center', padding: '24px' }}>
+                    <Loader2 size={14} className="spin" style={{ verticalAlign: 'middle', marginRight: '6px' }} />
+                    Loading X Layer ProcessorFactory page...
                   </td>
                 </tr>
-              ))}
+              ) : displayedCpus.length === 0 ? (
+                <tr>
+                  <td colSpan={5} style={{ textAlign: 'center', padding: '20px', color: 'var(--ink-tertiary)' }}>
+                    No processors match current filter on this page. Try disabling &ldquo;Non-Empty Only&rdquo; or switching pages.
+                  </td>
+                </tr>
+              ) : (
+                displayedCpus.map((cpu) => {
+                  const quickIds: number[] = [];
+                  if (cpu.circuitCount >= 1) {
+                    const maxQuick = Math.min(cpu.circuitCount, 3);
+                    for (let id = 1; id <= maxQuick; id++) quickIds.push(id);
+                    if (cpu.circuitCount > 3) quickIds.push(cpu.circuitCount);
+                  }
+                  return (
+                    <tr key={cpu.index}>
+                      <td className="tabular" style={{ color: 'var(--accent-ink)', fontWeight: 700 }}>
+                        #{cpu.index}
+                      </td>
+                      <td style={{ color: 'var(--ink-primary)', fontWeight: 600 }}>{cpu.name}</td>
+                      <td>
+                        {cpu.address.slice(0, 10)}...{cpu.address.slice(-6)}
+                      </td>
+                      <td className="tabular">
+                        <span className={`badge ${cpu.circuitCount > 0 ? 'badge-ok' : 'badge-neutral'}`}>
+                          {cpu.circuitCount}
+                        </span>
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', gap: '4px', alignItems: 'center', flexWrap: 'wrap' }}>
+                          {quickIds.length === 0 ? (
+                            <button type="button" className="btn btn-ghost btn-sm" disabled>
+                              Empty
+                            </button>
+                          ) : (
+                            quickIds.map((cid, idx) => (
+                              <button
+                                key={cid}
+                                type="button"
+                                className={`btn btn-sm ${idx === 0 ? 'btn-secondary' : 'btn-ghost'}`}
+                                style={{ height: '24px', padding: '0 7px', fontSize: '10.5px' }}
+                                onClick={() => onSelectCpuCircuit(cpu.index, cid)}
+                                title={`Open ${cid}.2.${cpu.index}.tape`}
+                              >
+                                {idx === 0 ? `Probe #${cid}` : `#${cid}`}
+                                {idx === 0 && <ArrowUpRight size={10} />}
+                              </button>
+                            ))
+                          )}
+                          <a
+                            href={`${XLAYER_CONFIG.explorerUrl}/address/${cpu.address}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn btn-ghost btn-sm"
+                            style={{ textDecoration: 'none', height: '24px', padding: '0 6px' }}
+                            title="View on OKLink"
+                          >
+                            <ExternalLink size={11} />
+                          </a>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
+        </div>
+
+        {/* Full Mainnet Pagination Footer */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            padding: '8px 12px',
+            borderTop: '1px solid var(--border)',
+            background: 'var(--bg-canvas)',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span className="mono" style={{ fontSize: '11px', color: 'var(--ink-tertiary)' }}>
+            {totalCpus > 0
+              ? `Page ${page + 1} / ${totalPages} · ${totalCpus} deployed CPUs on X Layer`
+              : 'Syncing ProcessorFactory...'}
+          </span>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={page <= 0 || loadingPage}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+            >
+              <ChevronLeft size={12} /> Prev
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={page >= totalPages - 1 || loadingPage}
+              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+            >
+              Next <ChevronRight size={12} />
+            </button>
+          </div>
         </div>
       </section>
 

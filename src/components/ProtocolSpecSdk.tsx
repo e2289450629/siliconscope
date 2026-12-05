@@ -9,23 +9,58 @@ interface ProtocolSpecSdkProps {
   onEnterScope: () => void;
 }
 
-const TS_SDK_SNIPPET = `import { fetchOnchainCircuitBundle } from './engine/xlayerRpc';
-import { runOnchainEquivalenceAudit } from './engine/equivalence';
+const TS_SDK_SNIPPET = `import {
+  fetchOnchainCircuitBundle,
+  runOnchainEquivalenceAudit,
+  compileSiliconHDL,
+} from './src/engine';
 
-// 1. Read real TAP-02 netlist via OKX + dRPC dual-RPC quorum
-const bundle = await fetchOnchainCircuitBundle({ cpuIndex: 0, circuitId: 1 });
+// 1. Read TAP-02 netlist via OKX + dRPC dual-RPC quorum
+const die = await fetchOnchainCircuitBundle({
+  cpuIndex: 0,
+  circuitId: 1,
+});
 
-// 2. Prove local evaluation matches X Layer eval()/step() bit-for-bit
-const cert = await runOnchainEquivalenceAudit(bundle, 4);
-console.log(cert.allMatched, cert.pinnedBlock, cert.consensusMode);`;
+// 2. Prove local engine == X Layer eval()/step() bit-for-bit
+const cert = await runOnchainEquivalenceAudit(die, 4);
+console.log(cert.allMatched, cert.pinnedBlock);
+
+// 3. Compile composable HDL referencing live X Layer silicon
+const chip = compileSiliconHDL(\`
+  use xor_die = ref 1.2.0.tape
+  input a, b, cin
+  wire s = xor_die(xor_die(a, b), cin)
+  output S = s
+\`);`;
 
 const SOLIDITY_SNIPPET = `interface ITapeOutProcessor {
-  function circuitInfo(uint256 id) external view returns (uint32 nIn, uint32 nOut, uint32 nState, uint32 gateCount);
-  function netlist(uint256 id) external view returns (bytes memory);
-  function eval(uint256 id, bytes calldata inputs) external view returns (bytes memory outputs);
-  function step(uint256 id, bytes calldata inputs, bytes calldata state)
-    external view returns (bytes memory outputs, bytes memory nextState);
-  function tapeout(bytes calldata netlist, uint32 nIn, uint32 nOut) external payable returns (uint256 id);
+  function circuitInfo(uint256 id)
+    external view
+    returns (
+      uint32 nIn, uint32 nOut,
+      uint32 nState, uint32 gateCount
+    );
+
+  function netlist(uint256 id)
+    external view returns (bytes memory);
+
+  function eval(uint256 id, bytes calldata inputs)
+    external view returns (bytes memory outputs);
+
+  function step(
+    uint256 id,
+    bytes calldata state,
+    bytes calldata inputs
+  ) external view returns (
+    bytes memory newState,
+    bytes memory outputs
+  );
+
+  function tapeout(
+    bytes calldata netlist,
+    uint32 nIn,
+    uint32 nOut
+  ) external payable returns (uint256 id);
 }`;
 
 export const ProtocolSpecSdk: React.FC<ProtocolSpecSdkProps> = ({ lang, seal, onEnterScope }) => {

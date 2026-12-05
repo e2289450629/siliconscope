@@ -38,7 +38,7 @@ export const SiliconCatalog: React.FC<SiliconCatalogProps> = ({
       if (!meta) return true;
       if (filter === 'comb') return meta.category === 'comb' || key === '0-1';
       if (filter === 'seq') return meta.category === 'seq';
-      return meta.category === 'deweb';
+      return meta.category === 'deweb' || key === '2-1';
     });
   }, [filter, t.specimens]);
 

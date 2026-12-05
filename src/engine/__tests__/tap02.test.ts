@@ -20,7 +20,7 @@ import {
   parseTapeTargetDetailed,
   simulateTapeoutPreflight,
 } from '../xlayerRpc';
-import { runOnchainEquivalenceAudit } from '../equivalence';
+import { runOnchainEquivalenceAudit, verifyCertificateIntegrity } from '../equivalence';
 
 describe('TAP-02 Core Netlist Engine', () => {
   it('encodes, decodes, and evaluates a single NAND gate with LSB-first bit packing', () => {
@@ -182,6 +182,46 @@ describe('SiliconHDL Compiler', () => {
     // Reject reserved operator identifier
     expect(() => compileSiliconHDL('input MUX\noutput y = MUX')).toThrow(/reserved/);
   });
+
+  it('compiles composable 0x02 REF SiliconHDL reusing live X Layer XOR silicon bit-for-bit', () => {
+    const refAdder = SILICON_PRESETS.find((p) => p.id === 'ref-full-adder')!;
+    const compiled = compileSiliconHDL(refAdder.source, refAdder.title);
+    expect(compiled.decoded.valid).toBe(true);
+    expect(compiled.refCount).toBe(2);
+    expect(compiled.refGatesReused).toBe(8);
+    expect(compiled.refMap.size).toBe(1);
+    expect(compiled.transistorsRequired).toBeLessThan(8);
+
+    const root: CircuitDefinition = {
+      nIn: compiled.nIn,
+      nOut: compiled.nOut,
+      netlist: compiled.netlist,
+    };
+    for (let a = 0; a <= 1; a++) {
+      for (let b = 0; b <= 1; b++) {
+        for (let cin = 0; cin <= 1; cin++) {
+          const sum = a + b + cin;
+          const res = evaluateOneBeat(root, [a, b, cin], [], compiled.refMap);
+          expect(res.outputs).toEqual([sum & 1, (sum >> 1) & 1]);
+        }
+      }
+    }
+
+    // Dead REF pruning + arity guard
+    const deadRefSrc = `
+      use x = ref 1.2.0.tape
+      input a, b
+      wire unused = x(a, b)
+      output y = a & b
+    `;
+    const pruned = compileSiliconHDL(deadRefSrc, 'PruneRefTest');
+    expect(pruned.refCount).toBe(0);
+    expect(pruned.prunedGates).toBeGreaterThan(0);
+
+    expect(() =>
+      compileSiliconHDL('use x = ref 1.2.0.tape\ninput a\noutput y = x(a)')
+    ).toThrow(/expects 2 input/);
+  });
 });
 
 describe('Live OKX X Layer Mainnet Integration (Chain ID 196)', () => {
@@ -192,11 +232,20 @@ describe('Live OKX X Layer Mainnet Integration (Chain ID 196)', () => {
     expect(seal.siteRegistrySealValid).toBe(true);
     expect(seal.domainBindingSealValid).toBe(true);
 
-    // 1) Combinational: CPU #0 OnlyTestXLayer #1
+    // 1) Combinational: CPU #0 OnlyTestXLayer #1 + SHA-256 certificate tamper detection
     const c0 = CURATED_XLAYER_CIRCUITS[0];
     const b0 = await fetchOnchainCircuitBundle({ cpuIndex: c0.cpuIndex, circuitId: c0.circuitId });
     const audit0 = await runOnchainEquivalenceAudit(b0, 4);
     expect(audit0.allMatched).toBe(true);
+    expect(audit0.commitmentSha256).toMatch(/^0x[0-9a-f]{64}$/);
+    const okCheck = await verifyCertificateIntegrity(audit0);
+    expect(okCheck.valid).toBe(true);
+    const tampered = {
+      ...audit0,
+      vectors: audit0.vectors.map((v, i) => (i === 0 ? { ...v, onchainOutputHex: '0xff' } : v)),
+    };
+    const tamperCheck = await verifyCertificateIntegrity(tampered);
+    expect(tamperCheck.valid).toBe(false);
 
     // 2) Sequential + REF: CPU #1 My4004 #1 (tests opcode 0x02 REF + LATCH on real X Layer!)
     const c1 = CURATED_XLAYER_CIRCUITS[1];

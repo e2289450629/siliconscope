@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowLeft,
   BookOpen,
+  Check,
   CheckCircle2,
   Code2,
   Cpu,
@@ -14,6 +15,7 @@ import {
   Moon,
   Play,
   Search,
+  Share2,
   ShieldCheck,
   Square,
   Sun,
@@ -103,13 +105,42 @@ function bundleToActiveModel(bundle: OnchainCircuitBundle): ActiveCircuitModel {
   };
 }
 
+function getInitialTargetParam(): string | null {
+  if (typeof window === 'undefined') return null;
+  const raw = new URLSearchParams(window.location.search).get('target');
+  return raw && raw.trim() ? raw.trim() : null;
+}
+
 function createInitialBenchState() {
   const bootstrapBundles = buildCuratedBootstrapBundles();
   const cache = new Map<string, ActiveCircuitModel>();
   for (const [k, b] of bootstrapBundles.entries()) {
     cache.set(k, bundleToActiveModel(b));
   }
-  const initialKey = `default::${CURATED_XLAYER_CIRCUITS[0].cpuAddress.toLowerCase()}#${CURATED_XLAYER_CIRCUITS[0].circuitId}`;
+
+  let initialKey = `default::${CURATED_XLAYER_CIRCUITS[0].cpuAddress.toLowerCase()}#${CURATED_XLAYER_CIRCUITS[0].circuitId}`;
+  const deepTarget = getInitialTargetParam();
+  if (deepTarget) {
+    const parsed = parseTapeTargetDetailed(deepTarget);
+    if (parsed.ok) {
+      const matchCurated =
+        parsed.target.cpuIndex !== undefined
+          ? CURATED_XLAYER_CIRCUITS.find(
+              (c) => c.cpuIndex === parsed.target.cpuIndex && BigInt(c.circuitId) === parsed.target.circuitId
+            )
+          : parsed.target.cpuAddress
+          ? CURATED_XLAYER_CIRCUITS.find(
+              (c) =>
+                c.cpuAddress.toLowerCase() === parsed.target.cpuAddress!.toLowerCase() &&
+                BigInt(c.circuitId) === parsed.target.circuitId
+            )
+          : undefined;
+      if (matchCurated) {
+        initialKey = `default::${matchCurated.cpuAddress.toLowerCase()}#${matchCurated.circuitId}`;
+      }
+    }
+  }
+
   const model = cache.get(initialKey) ?? null;
   if (!model) {
     return {
@@ -153,8 +184,11 @@ export function App() {
   const t = I18N[lang];
 
   const [boot] = useState(createInitialBenchState);
-  const [queryInput, setQueryInput] = useState('1.2.0.tape');
+  const [queryInput, setQueryInput] = useState(
+    () => getInitialTargetParam() ?? boot.model?.canonicalName ?? '1.2.0.tape'
+  );
   const [customRpcUrl, setCustomRpcUrl] = useState('');
+  const [copiedShareLink, setCopiedShareLink] = useState(false);
   const [loadingCircuit, setLoadingCircuit] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -176,7 +210,9 @@ export function App() {
   const [showWalletModal, setShowWalletModal] = useState(false);
   const [walletSession, setWalletSession] = useState<ConnectedSession | null>(null);
   const [showGuideModal, setShowGuideModal] = useState(false);
-  const [wideSchematic, setWideSchematic] = useState(false);
+  const [wideSchematic, setWideSchematic] = useState(
+    () => Boolean(boot.model && (boot.model.gateCount > 16 || boot.model.nIn > 8))
+  );
   const [parentTrail, setParentTrail] = useState<
     Array<{ title: string; cpuAddress: string; circuitId: bigint }>
   >([]);
@@ -197,8 +233,13 @@ export function App() {
     } else {
       url.searchParams.set('view', view);
     }
+    if (active?.sourceKind === 'xlayer-onchain' && active.canonicalName) {
+      url.searchParams.set('target', active.canonicalName);
+    } else {
+      url.searchParams.delete('target');
+    }
     window.history.replaceState(null, '', url.toString());
-  }, [lang, view]);
+  }, [lang, view, active]);
 
   const stopDemoAndClock = useCallback(() => {
     demoCancelRef.current += 1;
@@ -425,13 +466,22 @@ export function App() {
     let cancelled = false;
     const initial = CURATED_XLAYER_CIRCUITS[0];
     // First-screen specimen renders in 0ms from verified immutable snapshot;
-    // hydrate live Dual-RPC quorum, 480-CPU directory, and live fee in parallel without blocking UI.
+    // hydrate live Dual-RPC quorum, CPU directory, and live fee in parallel without blocking UI.
     void refreshDirectory('');
     fetchTapeoutFee(initial.cpuAddress)
       .then((res) => {
         if (!cancelled) setLiveFeeOkb(res.feeOkb);
       })
       .catch(() => {});
+
+    // If URL specifies a non-curated ?target= deep-link, load it live from X Layer Mainnet
+    const deepTarget = getInitialTargetParam();
+    if (deepTarget && boot.model && deepTarget.toLowerCase() !== boot.model.canonicalName.toLowerCase()) {
+      const parsed = parseTapeTargetDetailed(deepTarget);
+      if (parsed.ok) {
+        void loadFromXLayer(parsed.target);
+      }
+    }
     return () => {
       cancelled = true;
     };
@@ -577,21 +627,35 @@ export function App() {
     initializeSimulation({
       sourceKind: 'local-compiled',
       title: `${compiled.name}`,
-      subtitle: 'Local SiliconHDL Synthesis',
+      subtitle:
+        compiled.refCount > 0
+          ? `Local SiliconHDL Synthesis (${compiled.refCount} Onchain REF · -${compiled.refGatesReused} Transistors)`
+          : 'Local SiliconHDL Synthesis',
       canonicalName: 'local-draft.2.tape',
       nIn: compiled.nIn,
       nOut: compiled.nOut,
       nState: compiled.nState,
-      gateCount: compiled.transistorsRequired,
+      gateCount: compiled.transistorsRequired + compiled.refGatesReused,
       netlist: compiled.netlist,
       netlistHex: compiled.netlistHex,
-      refMap: new Map(),
+      refMap: compiled.refMap,
       inputNames: compiled.inputNames,
       outputNames: compiled.outputNames,
       latchNames: compiled.latchNames,
       onchainBundle: null,
     });
     navigate('bench');
+  };
+
+  const handleCopyShareLink = async () => {
+    if (typeof window === 'undefined') return;
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedShareLink(true);
+      setTimeout(() => setCopiedShareLink(false), 1600);
+    } catch {
+      // ignore
+    }
   };
 
   const consensusStatus =
@@ -728,7 +792,7 @@ export function App() {
           <div className="modbar-right">
             <div className="telemetry-strip">
               <span className="telemetry-item">
-                {t.telemetryCpus} <strong className="tabular">{seal ? seal.cpuCount : 480}</strong>
+                {t.telemetryCpus} <strong className="tabular">{seal ? seal.cpuCount : 485}</strong>
               </span>
               <span className="telemetry-sep" aria-hidden="true" />
               <span className="telemetry-item">
@@ -841,6 +905,17 @@ export function App() {
                     </div>
 
                     <div className="die-bezel-right">
+                      {active.sourceKind === 'xlayer-onchain' && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => void handleCopyShareLink()}
+                          title="Copy shareable permalink for this X Layer circuit"
+                        >
+                          {copiedShareLink ? <Check size={11} color="var(--signal-hi)" /> : <Share2 size={11} />}
+                          {copiedShareLink ? 'Copied Link' : 'Share'}
+                        </button>
+                      )}
                       {active.onchainBundle && (
                         <a
                           href={`${XLAYER_CONFIG.explorerUrl}/address/${active.onchainBundle.cpuAddress}`}
@@ -934,6 +1009,8 @@ export function App() {
                           lang={lang}
                           bundle={active.onchainBundle}
                           triggerSeq={verifyTriggerSeq}
+                          walletSession={walletSession}
+                          onRequestConnectWallet={() => setShowWalletModal(true)}
                           onVerified={(cert) => {
                             setLastCert(cert);
                             if (demoRunning) {
@@ -1095,6 +1172,8 @@ export function App() {
                   bundle={active?.onchainBundle ?? null}
                   triggerSeq={verifyTriggerSeq}
                   expanded
+                  walletSession={walletSession}
+                  onRequestConnectWallet={() => setShowWalletModal(true)}
                   onVerified={(cert) => setLastCert(cert)}
                 />
               </div>
@@ -1304,6 +1383,7 @@ export function App() {
       {showGuideModal && (
         <QuickGuideModal
           lang={lang}
+          cpuCount={seal?.cpuCount}
           onClose={() => setShowGuideModal(false)}
           onStartDemo={() => void handleRunAutoDemo()}
           onNavigateModule={(target) => {

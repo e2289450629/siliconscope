@@ -15,13 +15,19 @@ import {
 import {
   CompiledCircuit,
   compileSiliconHDL,
+  extractUseRefTargets,
+  getBuiltinRefCatalog,
+  normalizeRefLookupKey,
+  RefCatalogEntry,
   SILICON_PRESETS,
 } from '../engine/compiler';
 import { evaluateOneBeat } from '../engine/tap02';
 import {
   encodeTapeoutCalldata,
+  fetchOnchainCircuitBundle,
   fetchTapeoutFee,
   isValidEvmAddress,
+  parseTapeTargetDetailed,
   probeDualOperators,
   simulateTapeoutPreflight,
   TapeoutPreflightResult,
@@ -40,6 +46,7 @@ import type { ConnectedSession } from './Modals';
 import { I18N, Lang } from '../i18n';
 
 const ZH_PRESET_LABELS: Record<string, { full: string; short: string }> = {
+  'ref-full-adder': { full: '链上复用全加器 (0x02 REF)', short: 'REF 复用全加器' },
   'full-adder': { full: '1 位全加器 (算术运算)', short: '1 位全加器' },
   'counter-4bit': { full: '4 位同步计数器 (时序逻辑)', short: '4 位计数器' },
   'mux-alu-2bit': { full: '2 位可编程 ALU (算术逻辑)', short: '2 位 ALU' },
@@ -86,12 +93,75 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
   const [walletStatus, setWalletStatus] = useState<string | null>(null);
   const [walletError, setWalletError] = useState<string | null>(null);
   const [widePreview, setWidePreview] = useState(false);
+  const [extraRefCatalog, setExtraRefCatalog] = useState<Map<string, RefCatalogEntry>>(() => new Map());
+  const [resolvingRefs, setResolvingRefs] = useState(false);
   const feeReqRef = useRef(0);
   const gutterRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Dynamically resolve any non-curated `use alias = ref <target>` declarations from X Layer Mainnet
+  useEffect(() => {
+    const targets = extractUseRefTargets(source);
+    if (targets.length === 0) return;
+    const builtin = getBuiltinRefCatalog();
+    const missing = targets.filter((raw) => {
+      const k = normalizeRefLookupKey(raw);
+      return !builtin.has(k) && !extraRefCatalog.has(k);
+    });
+    if (missing.length === 0) return;
+
+    let cancelled = false;
+    setResolvingRefs(true);
+    void Promise.all(
+      missing.map(async (raw) => {
+        const parsed = parseTapeTargetDetailed(raw);
+        if (!parsed.ok) return null;
+        try {
+          const bundle = await fetchOnchainCircuitBundle(parsed.target, customRpcUrl, { deferDeweb: true });
+          const entry: RefCatalogEntry = {
+            canonicalName: bundle.canonicalTapeName,
+            cpu: bundle.cpuAddress.toLowerCase(),
+            id: bundle.circuitId,
+            nIn: bundle.nIn,
+            nOut: bundle.nOut,
+            nState: bundle.nState,
+            gateCount: bundle.gateCount,
+            netlist: bundle.netlist,
+            refMap: bundle.refMap,
+          };
+          return { rawKey: normalizeRefLookupKey(raw), entry };
+        } catch {
+          return null;
+        }
+      })
+    )
+      .then((resolved) => {
+        if (cancelled) return;
+        const hits = resolved.filter((x): x is { rawKey: string; entry: RefCatalogEntry } => x !== null);
+        if (hits.length > 0) {
+          setExtraRefCatalog((prev) => {
+            const next = new Map(prev);
+            for (const h of hits) {
+              next.set(h.rawKey, h.entry);
+              next.set(h.entry.canonicalName.toLowerCase(), h.entry);
+              next.set(`${h.entry.cpu}#${h.entry.id.toString()}`, h.entry);
+            }
+            return next;
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setResolvingRefs(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [source, customRpcUrl, extraRefCatalog]);
 
   const compileResult = useMemo(() => {
     try {
-      const compiled = compileSiliconHDL(source, circuitName);
+      const compiled = compileSiliconHDL(source, circuitName, extraRefCatalog);
       return { ok: true as const, compiled };
     } catch (err) {
       return {
@@ -99,7 +169,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
         error: err instanceof Error ? err.message : String(err),
       };
     }
-  }, [source, circuitName]);
+  }, [source, circuitName, extraRefCatalog]);
 
   const previewSignals = useMemo(() => {
     if (!compileResult.ok) return [];
@@ -108,10 +178,10 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
       const sampleIn = Array.from({ length: c.nIn }, (_, i) => (i % 2 === 0 ? 1 : 0));
       let st = new Array<number>(c.nState).fill(0);
       const def = { nIn: c.nIn, nOut: c.nOut, netlist: c.netlist };
-      let res = evaluateOneBeat(def, sampleIn, st, new Map());
+      let res = evaluateOneBeat(def, sampleIn, st, c.refMap);
       if (c.nState > 0) {
         st = res.newState;
-        res = evaluateOneBeat(def, sampleIn, st, new Map());
+        res = evaluateOneBeat(def, sampleIn, st, c.refMap);
       }
       return res.signals;
     } catch {
@@ -171,6 +241,8 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
     setCircuitName(p.title);
     setSource(p.source);
     setPreflight(null);
+    if (textareaRef.current) textareaRef.current.scrollTop = 0;
+    if (gutterRef.current) gutterRef.current.scrollTop = 0;
   };
 
   const handleCopy = async (kind: 'hex' | 'calldata', text: string) => {
@@ -330,8 +402,8 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
       { rule: '§3.1 Opcodes', pass: true, detail: `${c.netlist.length}B` },
       { rule: '§3.2 I/O bounds', pass: c.nIn <= 65536 && c.nOut >= 1, detail: `${c.nIn}in/${c.nOut}out` },
       { rule: '§3.3 Tail outputs', pass: c.decoded.totalSignals >= 2 + c.nIn + c.nOut, detail: `${c.decoded.totalSignals} sigs` },
-      { rule: '§3.4 Forward NAND', pass: c.decoded.valid, detail: 'Acyclic' },
-      { rule: '§3.5 LATCH state', pass: c.decoded.valid, detail: `${c.nState} bit(s)` },
+      { rule: '§3.4 Forward DAG', pass: c.decoded.valid, detail: 'Acyclic' },
+      { rule: '§3.5/§3.6 State & REF', pass: c.decoded.valid, detail: `${c.nState}Q / ${c.refCount} REF` },
       { rule: '§3.8 Cap < 2^24', pass: c.decoded.totalSignals < 16777216, detail: 'PASS' },
     ];
   }, [compileResult]);
@@ -348,7 +420,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
     const lines = c.decoded.elements.slice(0, 18).map((el) => {
       if (el.op === 'NAND') return `n${el.outSignal} = NAND(${sigName(el.a)}, ${sigName(el.b)})`;
       if (el.op === 'LATCH') return `n${el.outSignal} = LATCH(d=${sigName(el.d)}, q${el.stateBitIndex})`;
-      return `n${el.firstOutSignal}.. = REF(#${el.id.toString()})`;
+      return `n${el.firstOutSignal} = REF(${el.cpu.slice(0, 10)}..#${el.id.toString()}, [${el.ins.map(sigName).join(', ')}])`;
     });
     if (c.decoded.elements.length > 18) {
       lines.push(`... (${c.decoded.elements.length - 18} more gates)`);
@@ -358,32 +430,27 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-      {/* Formal Editorial Page Header */}
+      {/* Formal Editorial Page Header (Zero Duplicate Native <select>) */}
       <div className="page-header-row">
         <div>
           <h1 className="page-title">
-            {lang === 'zh' ? 'SiliconHDL 门级网表综合与流片预检台' : 'SiliconHDL Gate Synthesis & TapeOut Studio'}
+            {lang === 'zh' ? 'SiliconHDL 门级网表综合与流片预检台' : 'SiliconHDL Gate Synthesis & Composable REF Studio'}
           </h1>
           <p className="page-sub">
             {lang === 'zh'
-              ? '所写即所得：同步生成可视化蓝图电路、可读 NAND 网表、完备真值表，并实时读取 X Layer 主网流片费。'
-              : 'Live synthesis to interactive circuit blueprint, symbolic NAND netlist, exhaustive CSV truth table, and live OKB TapeOut fee.'}
+              ? '所写即所得：支持 0x02 REF 复用链上已有芯片模块，同步生成电路蓝图、真值表，并实时读取主网流片费。'
+              : 'Synthesizes Boolean equations, latches, and 0x02 REF onchain circuit imports into minimal TAP-02 bytecode with live OKB fee preflight.'}
           </p>
         </div>
-        <select
-          aria-label="Select SiliconHDL template"
-          className="select-input"
-          value={presetId}
-          onChange={(e) => handleSelectPreset(e.target.value)}
-        >
-          {SILICON_PRESETS.map((p) => (
-            <option key={p.id} value={p.id}>
-              {lang === 'zh' && ZH_PRESET_LABELS[p.id]
-                ? ZH_PRESET_LABELS[p.id].full
-                : `${p.title} (${p.category})`}
-            </option>
-          ))}
-        </select>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+          {resolvingRefs && (
+            <span className="badge badge-cobalt">
+              <Loader2 size={10} className="spin" /> Resolving REF...
+            </span>
+          )}
+          <span className="badge badge-ref">0x02 REF Composable</span>
+          <span className="badge badge-neutral">Peephole + Dead-Gate Pruner</span>
+        </div>
       </div>
 
       {/* Cleanroom Template Selection Bar */}
@@ -397,6 +464,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
               lang === 'zh' && ZH_PRESET_LABELS[p.id]
                 ? ZH_PRESET_LABELS[p.id].short
                 : p.title
+                    .replace('Composable Full Adder (REF)', 'REF Full Adder')
                     .replace('1-Bit ', '')
                     .replace('Synchronous ', '')
                     .replace('Programmable ', '')
@@ -415,6 +483,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
                 }
               >
                 <span>{shortTitle}</span>
+                {p.category === 'Composable REF' && <span className="preset-tag">REF</span>}
               </button>
             );
           })}
@@ -449,7 +518,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
               <Cpu size={14} color="var(--accent)" /> {t.compSourceTitle}
             </h2>
             <span className="mono" style={{ fontSize: '10.5px', color: 'var(--ink-tertiary)' }}>
-              ~ &amp; | ^ MUX(s,a,b) LATCH
+              use ref · ~ &amp; | ^ MUX LATCH
             </span>
           </div>
 
@@ -460,6 +529,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
               ))}
             </div>
             <textarea
+              ref={textareaRef}
               id="hdl-editor"
               aria-label="SiliconHDL source code"
               className="ide-textarea"
@@ -523,9 +593,15 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
                 <div className="stat-strip-4">
                   {[
                     { k: lang === 'zh' ? '与非门 (NAND)' : 'NANDs', v: compileResult.compiled.nandCount },
-                    { k: lang === 'zh' ? '锁存器 (LATCH)' : 'LATCH', v: compileResult.compiled.latchCount },
+                    {
+                      k: compileResult.compiled.refCount > 0 ? 'Onchain REFs' : lang === 'zh' ? '锁存器 (LATCH)' : 'LATCH',
+                      v: compileResult.compiled.refCount > 0 ? compileResult.compiled.refCount : compileResult.compiled.latchCount,
+                    },
                     { k: lang === 'zh' ? '网表字节' : 'Bytes', v: compileResult.compiled.netlist.length },
-                    { k: lang === 'zh' ? '晶体管数' : 'Transistors', v: compileResult.compiled.transistorsRequired },
+                    {
+                      k: compileResult.compiled.refGatesReused > 0 ? 'Local Transistors' : lang === 'zh' ? '晶体管数' : 'Transistors',
+                      v: compileResult.compiled.transistorsRequired,
+                    },
                   ].map((m) => (
                     <div key={m.k} className="stat-cell">
                       <span className="stat-k">{m.k}</span>
@@ -533,6 +609,25 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
                     </div>
                   ))}
                 </div>
+
+                {compileResult.compiled.refCount > 0 && (
+                  <div className="alert alert-cobalt" style={{ padding: '7px 10px' }}>
+                    <Layers size={13} style={{ flexShrink: 0, marginTop: '1px' }} />
+                    <div>
+                      <strong>
+                        Composable 0x02 REF active: reused {compileResult.compiled.refGatesReused} onchain gate(s)
+                      </strong>
+                      {' — '}
+                      saved {compileResult.compiled.refGatesReused} local transistor(s) via{' '}
+                      <span className="mono">
+                        {compileResult.compiled.refTargets
+                          .map((r) => `${r.alias}=${r.canonicalName} (×${r.callCount})`)
+                          .join(', ')}
+                      </span>
+                      .
+                    </div>
+                  </div>
+                )}
 
                 {compileResult.compiled.prunedGates > 0 && (
                   <div className="alert alert-ok" style={{ padding: '6px 10px' }}>
@@ -677,7 +772,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
           nOut={compileResult.compiled.nOut}
           nState={compileResult.compiled.nState}
           netlist={compileResult.compiled.netlist}
-          refMap={new Map()}
+          refMap={compileResult.compiled.refMap}
           inputNames={compileResult.compiled.inputNames}
           outputNames={compileResult.compiled.outputNames}
         />

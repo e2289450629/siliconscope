@@ -30,6 +30,15 @@ export interface EquivalenceVectorResult {
   match: boolean;
 }
 
+export interface CertificateAttestation {
+  scheme: 'EIP-191-personal_sign';
+  auditor: string;
+  walletName: string;
+  signedAtUtc: string;
+  message: string;
+  signature: string;
+}
+
 export interface EquivalenceCertificate {
   spec: 'TAP-02/1.0-Equivalence-Audit';
   verifiedAtUtc: string;
@@ -55,6 +64,80 @@ export interface EquivalenceCertificate {
   vectorsChecked: number;
   allMatched: boolean;
   vectors: EquivalenceVectorResult[];
+  commitmentSha256: string;
+  attestation?: CertificateAttestation;
+}
+
+export async function computeCertificateCommitment(
+  cert: Omit<EquivalenceCertificate, 'commitmentSha256' | 'attestation'>
+): Promise<string> {
+  const canonical = JSON.stringify({
+    spec: cert.spec,
+    chainId: cert.chainId,
+    pinnedBlock: cert.pinnedBlock,
+    consensusMode: cert.consensusMode,
+    target: cert.target,
+    vectorsChecked: cert.vectorsChecked,
+    allMatched: cert.allMatched,
+    vectors: cert.vectors,
+  });
+  const encoded = new TextEncoder().encode(canonical);
+  const copy = new Uint8Array(encoded.byteLength);
+  copy.set(encoded);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', copy.buffer);
+  return bytesToHex(new Uint8Array(digest), true).toLowerCase();
+}
+
+export async function verifyCertificateIntegrity(raw: unknown): Promise<{
+  valid: boolean;
+  reason: string;
+  cert?: EquivalenceCertificate;
+}> {
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false, reason: 'JSON payload is not an object.' };
+  }
+  const c = raw as Partial<EquivalenceCertificate>;
+  if (c.spec !== 'TAP-02/1.0-Equivalence-Audit' || !c.target || !Array.isArray(c.vectors)) {
+    return { valid: false, reason: 'Not a valid TAP-02/1.0-Equivalence-Audit certificate.' };
+  }
+  if (typeof c.commitmentSha256 !== 'string' || !/^0x[0-9a-f]{64}$/i.test(c.commitmentSha256)) {
+    return {
+      valid: false,
+      reason: 'Certificate is missing a valid SHA-256 commitment digest.',
+    };
+  }
+  const recomputed = await computeCertificateCommitment({
+    spec: c.spec,
+    verifiedAtUtc: c.verifiedAtUtc ?? '',
+    network: c.network ?? XLAYER_CONFIG.name,
+    chainId: c.chainId ?? XLAYER_CONFIG.chainId,
+    pinnedBlock: c.pinnedBlock ?? 0,
+    consensusMode: c.consensusMode ?? '',
+    rpcOperators: c.rpcOperators ?? [],
+    factorySealBeacon: c.factorySealBeacon ?? '',
+    factorySealCircuitImpl: c.factorySealCircuitImpl ?? '',
+    target: c.target,
+    vectorsChecked: c.vectorsChecked ?? c.vectors.length,
+    allMatched: Boolean(c.allMatched),
+    vectors: c.vectors,
+  });
+  if (recomputed !== c.commitmentSha256.toLowerCase()) {
+    return {
+      valid: false,
+      reason: `Tampered certificate! Expected commitment ${c.commitmentSha256.slice(0, 18)}..., recomputed ${recomputed.slice(0, 18)}...`,
+    };
+  }
+  const vectorsValid = c.vectors.every((v) => v.match === true);
+  return {
+    valid: vectorsValid && Boolean(c.allMatched),
+    reason:
+      vectorsValid && c.allMatched
+        ? `SHA-256 commitment verified (${c.vectors.length}/${c.vectors.length} vectors matched at block #${c.pinnedBlock?.toLocaleString()}${
+            c.attestation ? ` · Signed by ${c.attestation.auditor.slice(0, 8)}...${c.attestation.auditor.slice(-4)}` : ''
+          }).`
+        : 'Commitment intact, but certificate recorded vector mismatch.',
+    cert: c as EquivalenceCertificate,
+  };
 }
 
 export async function runOnchainEquivalenceAudit(
@@ -170,7 +253,7 @@ export async function runOnchainEquivalenceAudit(
     }
   }
 
-  return {
+  const baseCert: Omit<EquivalenceCertificate, 'commitmentSha256' | 'attestation'> = {
     spec: 'TAP-02/1.0-Equivalence-Audit',
     verifiedAtUtc: new Date().toISOString(),
     network: XLAYER_CONFIG.name,
@@ -200,5 +283,11 @@ export async function runOnchainEquivalenceAudit(
     vectorsChecked: results.length,
     allMatched: results.every((r) => r.match),
     vectors: results,
+  };
+  const commitmentSha256 = await computeCertificateCommitment(baseCert);
+
+  return {
+    ...baseCert,
+    commitmentSha256,
   };
 }

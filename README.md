@@ -7,7 +7,13 @@
 
 **SiliconScope** is a zero-server, pure-client hardware logic analyzer, **SiliconHDL-to-TAP-02** compiler, and **Dual-RPC Bit-Exact Equivalence Prover** built natively for the **TapeOut Protocol** on **OKX X Layer (Chain ID `196`, Area Code `2`)**.
 
-> Live Chain Verified: Connects directly from the browser to **OKX Primary RPC** (`https://rpc.xlayer.tech`) and **dRPC** (`https://xlayer.drpc.org`) under **TAP-10 §4.1** byte-for-byte pinned-block quorum, auditing 480+ live TapeOut processors on X Layer Mainnet.
+> Live Chain Verified: Connects directly from the browser to **OKX Primary RPC** (`https://rpc.xlayer.tech`) and **dRPC** (`https://xlayer.drpc.org`) under **TAP-10 §4.1** byte-for-byte pinned-block quorum, auditing 485+ live TapeOut processors on X Layer Mainnet.
+
+### Direct Deep-Links (Live on X Layer Mainnet)
+- **Genesis XOR Cell (`1.2.0.tape`) + Proof:** https://siliconscope.vercel.app/?target=1.2.0.tape&view=proof
+- **Sequential REF Oscillator (`My4004 #1`):** https://siliconscope.vercel.app/?target=1.2.1.tape
+- **208-Gate `TapeGate #1` + Live DeWEB Sandbox:** https://siliconscope.vercel.app/?target=1.2.476.tape&view=deweb
+- **Composable `0x02 REF` SiliconHDL Studio:** https://siliconscope.vercel.app/?view=compiler
 
 ---
 
@@ -35,22 +41,23 @@ Until now, builders taping out circuits on X Layer had no dedicated workbench to
 - Hardware **DIP Switch Bank** for toggling circuit inputs in real time.
 - Multi-beat **Digital Timing Waveform** supporting combinational and sequential (`LATCH` + `REF`) circuits (`Step 1 Beat`, `Clock 8 Beats`, `Reset Trace`).
 
-### 3. Onchain Bit-Exact Equivalence Prover (TAP-02 §7)
+### 3. Onchain Bit-Exact Equivalence Prover & Verifiable Proofs (TAP-02 §7)
 - Runs exhaustive truth-table or multi-beat sequential state vectors locally and compares every output and `newState` bit against X Layer's live `eval(id, inputs)` / `step(id, state, inputs)` contracts.
-- Exports a verifiable **TAP-02 §7 JSON Audit Certificate** containing the pinned block number, dual-RPC quorum proof, REF dependency tree, and circuit beacon metadata.
+- Exports a tamper-evident **TAP-02 §7 JSON Audit Certificate** sealed with a **WebCrypto SHA-256 commitment**, pinned block number, dual-RPC quorum proof, REF dependency tree, optional **EIP-191 wallet attestation signature** (`Sign Proof`), and built-in **Verify JSON** independent tamper checker.
 
-### 4. SiliconHDL → TAP-02 Compiler Studio
-- Compiles combinational and sequential HDL (`input`, `latch`, `wire`, `next`, `output`, `~ & | ^ NAND NOR XNOR MUX`) into canonical, NAND+LATCH-only TAP-02 netlist bytes with memoized gate optimization.
-- Built-in presets: **1-Bit Full Adder**, **4-Bit Synchronous Counter**, **2-Bit Programmable ALU**, **4-Bit LFSR PRNG**, and **2-of-3 Multisig Majority Gate**.
-- Static 6-point TAP-02 §3 compliance checklist, one-click load into Live Oscilloscope, `tapeout()` calldata export, and direct **OKX Wallet / MetaMask** X Layer broadcast.
+### 4. Composable `0x02 REF` SiliconHDL → TAP-02 Compiler Studio
+- Compiles combinational, sequential, and **composable `0x02 REF` onchain IP imports** (`use xor_die = ref 1.2.0.tape`, `input`, `latch`, `wire`, `next`, `output`, `~ & | ^ NAND NOR XNOR MUX`) into canonical TAP-02 netlist bytes with memoization, double-negation peephole optimization, and backward dead-gate pruning.
+- Built-in presets: **Composable Full Adder (Onchain `0x02 REF` reusing `1.2.0.tape` · -8 local transistors)**, **1-Bit Full Adder**, **4-Bit Synchronous Counter**, **2-Bit Programmable ALU**, **4-Bit LFSR PRNG**, and **2-of-3 Multisig Majority Gate**.
+- Static 6-point TAP-02 §3 compliance checklist, one-click load into Live Oscilloscope (with live REF drill-down), `tapeout()` calldata export, and direct **OKX Wallet / MetaMask** X Layer broadcast.
 
-### 5. Live TAP-10 DeWEB Container & WebCrypto SHA-256 Verifier
-- Reads live `SiteRegistry` manifests for any circuit's ERC-6551 container (such as `.well-known/taperelay.json` on `OnlyTestXLayer #1`), fetches all file bytes under dual-RPC quorum, and verifies integrity byte-for-byte with native browser `crypto.subtle.digest('SHA-256')` against the onchain `fileInfo` hash.
+### 5. Live TAP-10 DeWEB Sandbox Browser, SHA-256 Verifier & Site Packager
+- Reads live `SiteRegistry` manifests for any circuit's ERC-6551 container (`TapeGate #1`, `Xehemoth #1`, `OnlyTestXLayer #1`), fetches all raw bytes under dual-RPC quorum, verifies integrity byte-for-byte with native browser `SHA-256`, and **renders live onchain HTML/SVG DeWEB apps inside an isolated browser sandbox** (`tape://...`).
+- Includes a client-side **TAP-10 DeWEB Site Packager & 24 KB Chunk Planner** to compute local WebCrypto SHA-256 digests and export TAP-10 upload manifests with zero server dependency.
 
-### 6. X Layer Directory, Dynamic `TAPEOUT_FEE()` & ERC-1967 Seal Audit
-- Live probe of all deployed CPUs on X Layer `ProcessorFactory` (`0x1f09daefa827f02cbb40967cc91b259763760761`) with direct index lookup and taped-out filtering.
+### 6. Paginated Multi-Circuit CPU Registry, Dynamic `TAPEOUT_FEE()` & ERC-1967 Seal Audit
+- Live paginated index (`Genesis 0..` / `Newest`) across all **485+ deployed CPUs** on X Layer `ProcessorFactory` (`0x1f09daefa827f02cbb40967cc91b259763760761`) with direct index jump, name/address filtering, and multi-circuit probing (`#1`, `#2`, `#3`, `#N`).
 - Dynamically queries each CPU contract's `TAPEOUT_FEE()` (`0xadfb2b69`, currently `0.0013 OKB` on X Layer) with wallet-free `eth_call` preflight simulation before broadcasting `tapeout()`.
-- Automated test suite passes all official `TapeOutProtocol/TAPs` TAP-02 reference vectors (256-case `popcount8_3151`, sequential latches, REF subcircuits, 8 ill-formed rejections, and 5 §5 packing edge cases) plus live X Layer Mainnet integration tests.
+- Automated test suite (**14/14 passing**) verifies all official `TapeOutProtocol/TAPs` TAP-02 reference vectors (256-case `popcount8_3151`, sequential latches, REF subcircuits, 8 ill-formed rejections, 5 §5 packing edge cases), composable `0x02 REF` HDL compilation, certificate SHA-256 tamper detection, and live X Layer Mainnet integration.
 
 ---
 

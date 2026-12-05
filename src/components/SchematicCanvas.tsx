@@ -21,7 +21,7 @@ interface PositionedNode {
   id: string;
   signal: number;
   inputIndex?: number;
-  kind: 'INPUT' | 'NAND' | 'LATCH' | 'REF' | 'OUTPUT';
+  kind: 'INPUT' | 'NAND' | 'LATCH' | 'REF' | 'BRIDGE' | 'OUTPUT';
   label: string;
   sublabel: string;
   layer: number;
@@ -32,7 +32,8 @@ interface PositionedNode {
   element?: NetlistElement;
 }
 
-const MAX_RENDER_ELEMENTS = 48;
+const DEFAULT_MAX_RENDER = 48;
+const EXPANDED_MAX_RENDER = 260;
 const NODE_W = 124;
 const NODE_H = 42;
 
@@ -52,34 +53,37 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 }) => {
   const isLight = theme === 'light';
   const [selectedSignal, setSelectedSignal] = useState<number | null>(null);
+  const [showAllGates, setShowAllGates] = useState(false);
 
   const graph = useMemo(() => {
-    const truncated = decoded.elements.length > MAX_RENDER_ELEMENTS;
-    const visibleElements = truncated
-      ? decoded.elements.slice(0, MAX_RENDER_ELEMENTS)
-      : decoded.elements;
+    const cap = showAllGates ? EXPANDED_MAX_RENDER : DEFAULT_MAX_RENDER;
+    const truncated = decoded.elements.length > cap;
+    const hiddenCount = truncated ? decoded.elements.length - cap : 0;
+    const visibleElements = truncated ? decoded.elements.slice(0, cap) : decoded.elements;
+    const maxStageCol = showAllGates ? 28 : 10;
 
     const signalLayer = new Map<number, number>();
     signalLayer.set(0, 0);
     signalLayer.set(1, 0);
 
     const nodes: PositionedNode[] = [];
-    const maxInputsShown = Math.min(decoded.nIn, 16);
+    const referencedInputs = new Set<number>();
 
     let usesConst0 = false;
     let usesConst1 = false;
     for (const el of visibleElements) {
+      const checkSig = (s: number) => {
+        if (s === 0) usesConst0 = true;
+        else if (s === 1) usesConst1 = true;
+        else if (s >= 2 && s < 2 + decoded.nIn) referencedInputs.add(s - 2);
+      };
       if (el.op === 'NAND') {
-        if (el.a === 0 || el.b === 0) usesConst0 = true;
-        if (el.a === 1 || el.b === 1) usesConst1 = true;
+        checkSig(el.a);
+        checkSig(el.b);
       } else if (el.op === 'LATCH') {
-        if (el.d === 0) usesConst0 = true;
-        if (el.d === 1) usesConst1 = true;
+        checkSig(el.d);
       } else {
-        for (const s of el.ins) {
-          if (s === 0) usesConst0 = true;
-          if (s === 1) usesConst1 = true;
-        }
+        for (const s of el.ins) checkSig(s);
       }
     }
 
@@ -112,7 +116,20 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       });
     }
 
-    for (let i = 0; i < maxInputsShown; i++) {
+    const inputIndicesToShow: number[] = [];
+    const maxInputsCap = showAllGates ? Math.min(decoded.nIn, 32) : Math.min(decoded.nIn, 16);
+    if (!truncated || decoded.nIn <= maxInputsCap) {
+      for (let i = 0; i < Math.min(decoded.nIn, 32); i++) inputIndicesToShow.push(i);
+    } else {
+      for (let i = 0; i < decoded.nIn; i++) {
+        if (referencedInputs.has(i)) inputIndicesToShow.push(i);
+      }
+      if (inputIndicesToShow.length === 0) {
+        for (let i = 0; i < maxInputsCap; i++) inputIndicesToShow.push(i);
+      }
+    }
+
+    for (const i of inputIndicesToShow) {
       const sig = 2 + i;
       signalLayer.set(sig, 0);
       nodes.push({
@@ -150,7 +167,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       } else if (el.op === 'NAND') {
         const la = signalLayer.get(el.a) ?? 0;
         const lb = signalLayer.get(el.b) ?? 0;
-        const layer = Math.min(8, Math.max(la, lb) + 1);
+        const layer = Math.min(maxStageCol, Math.max(la, lb) + 1);
         signalLayer.set(el.outSignal, layer);
         if (layer > maxElemLayer) maxElemLayer = layer;
         nodes.push({
@@ -168,7 +185,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         });
       } else {
         const maxIn = el.ins.reduce((acc, s) => Math.max(acc, signalLayer.get(s) ?? 0), 0);
-        const layer = Math.min(8, maxIn + 1);
+        const layer = Math.min(maxStageCol, maxIn + 1);
         const outs: number[] = [];
         for (let k = 0; k < el.nOuts; k++) {
           signalLayer.set(el.firstOutSignal + k, layer);
@@ -191,9 +208,45 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       }
     }
 
-    const outLayer = maxElemLayer + 1;
+    // If truncated, add a clean interactive Pipeline Bridge node connecting frontier signals -> tail outputs
+    // so OUTPUT pins are NEVER left floating/disconnected on dense 208-gate dies like TapeGate #1!
+    const bridgeLayer = truncated ? maxElemLayer + 1 : maxElemLayer;
+    const outLayer = truncated ? bridgeLayer + 1 : maxElemLayer + 1;
     const firstOutSig = decoded.totalSignals - decoded.nOut;
     const maxOutputsShown = Math.min(decoded.nOut, 16);
+
+    const renderedOutSignals = new Set<number>();
+    for (const n of nodes) {
+      for (const s of n.outSignals) renderedOutSignals.add(s);
+    }
+
+    let bridgeNode: PositionedNode | null = null;
+    if (truncated) {
+      const frontier = nodes
+        .filter((n) => n.layer === maxElemLayer && n.kind !== 'INPUT')
+        .slice(-4)
+        .map((n) => n.signal);
+      const bridgeIn = frontier.length > 0 ? frontier : [visibleElements[visibleElements.length - 1]?.op === 'REF' ? (visibleElements[visibleElements.length - 1] as { firstOutSignal: number }).firstOutSignal : (visibleElements[visibleElements.length - 1] as { outSignal: number }).outSignal].filter((x): x is number => x !== undefined);
+      const missingOuts: number[] = [];
+      for (let i = 0; i < maxOutputsShown; i++) {
+        const sig = firstOutSig + i;
+        if (!renderedOutSignals.has(sig)) missingOuts.push(sig);
+      }
+      bridgeNode = {
+        id: 'pipeline-bridge',
+        signal: missingOuts[0] ?? firstOutSig,
+        kind: 'BRIDGE',
+        label: `+${hiddenCount} GATES`,
+        sublabel: 'Click to expand',
+        layer: bridgeLayer,
+        x: 0,
+        y: 0,
+        inSignals: bridgeIn,
+        outSignals: missingOuts,
+      };
+      nodes.push(bridgeNode);
+    }
+
     for (let i = 0; i < maxOutputsShown; i++) {
       const sig = firstOutSig + i;
       nodes.push({
@@ -246,6 +299,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       let title = `STAGE ${colIdx}`;
       if (colIdx === 0 && colNodes.every((n) => n.kind === 'INPUT')) title = 'INPUTS';
       else if (colIdx === sortedLayers.length - 1) title = 'OUTPUTS';
+      else if (colNodes.every((n) => n.kind === 'BRIDGE')) title = 'PIPELINE';
       else if (colNodes.every((n) => n.kind === 'REF')) title = 'SUBCIRCUIT';
       columns.push({ colIdx, x, title });
 
@@ -304,8 +358,19 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     const height = Math.max(compact ? 185 : 230, headerH + padY * 2 + contentH);
     const isDenseGraph = columns.length > 5 || maxRows > 6;
 
-    return { nodes, edges, columns, width, height, truncated, maxRows, isDenseGraph };
-  }, [decoded, inputNames, outputNames, compact]);
+    return {
+      nodes,
+      edges,
+      columns,
+      width,
+      height,
+      truncated,
+      hiddenCount,
+      visibleCount: visibleElements.length,
+      maxRows,
+      isDenseGraph,
+    };
+  }, [decoded, inputNames, outputNames, compact, showAllGates]);
 
   // Smart default: small circuits fit symmetrically; dense multi-stage circuits (like 208G TapeGate or 9-stage Full Adder)
   // open at crisp 100% 1:1 readable scale with smooth drag-to-pan so labels are NEVER crushed into tiny ants!
@@ -317,6 +382,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const panOriginRef = useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
+
+  useEffect(() => {
+    setShowAllGates(false);
+  }, [decoded]);
 
   useEffect(() => {
     setSelectedSignal(null);
@@ -382,6 +451,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   };
 
   const handleNodeActivate = (n: PositionedNode) => {
+    if (n.kind === 'BRIDGE') {
+      setShowAllGates(true);
+      return;
+    }
     if (n.kind === 'INPUT' && n.inputIndex !== undefined && onToggleInput) {
       onToggleInput(n.inputIndex);
       return;
@@ -416,10 +489,25 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
               REF
             </span>
           )}
-          {graph.truncated && (
-            <span className="badge badge-copper">
-              {MAX_RENDER_ELEMENTS}/{decoded.elements.length} {lang === 'zh' ? '门预览' : 'gates'}
-            </span>
+          {decoded.elements.length > DEFAULT_MAX_RENDER && (
+            <button
+              type="button"
+              className="zoom-btn"
+              style={{
+                border: '1px solid var(--copper-ring)',
+                background: showAllGates ? 'var(--bg-tint-primary)' : 'var(--bg-tint-copper)',
+                color: showAllGates ? 'var(--accent-ink)' : 'var(--copper)',
+                fontWeight: 700,
+                padding: '1px 7px',
+                height: '20px',
+              }}
+              onClick={() => setShowAllGates((v) => !v)}
+              title="Toggle full gate netlist rendering"
+            >
+              {showAllGates
+                ? `Showing ${graph.visibleCount}/${decoded.elements.length} (Compact)`
+                : `${graph.visibleCount}/${decoded.elements.length} gates · Show All ${Math.min(decoded.elements.length, EXPANDED_MAX_RENDER)}`}
+            </button>
           )}
           {zoomMode === 'manual' && graph.isDenseGraph && (
             <span style={{ color: 'var(--ink-secondary)', fontWeight: 600 }}>
@@ -658,6 +746,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
               border = isLight ? '#0284c7' : '#38bdf8';
               fill = isLight ? '#f0f9ff' : '#0b1721';
               accentBar = isLight ? '#0284c7' : '#38bdf8';
+            } else if (n.kind === 'BRIDGE') {
+              border = isLight ? '#b8660b' : '#f59e0b';
+              fill = isLight ? '#fffbeb' : '#1b1408';
+              accentBar = isLight ? '#b8660b' : '#f59e0b';
             } else if (n.kind === 'OUTPUT') {
               border = val ? (isLight ? '#059669' : '#10b981') : isLight ? '#94a3b8' : 'rgba(255,255,255,0.22)';
               fill = isLight ? (val ? '#ecfdf5' : '#ffffff') : val ? '#0c2017' : '#0e1218';
@@ -764,7 +856,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                   rx={5}
                   fill={fill}
                   stroke={border}
-                  strokeWidth={isSelected ? 2.1 : isDrillableRef ? 1.5 : 1.3}
+                  strokeWidth={isSelected ? 2.1 : isDrillableRef || n.kind === 'BRIDGE' ? 1.5 : 1.3}
+                  strokeDasharray={n.kind === 'BRIDGE' ? '4 3' : undefined}
                 />
 
                 {/* Pin-1 dot / Clock triangle indicator */}

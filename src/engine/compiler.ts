@@ -20,10 +20,38 @@
 
 import {
   bytesToHex,
+  CircuitDefinition,
+  CircuitKey,
+  circuitKey,
   decodeAndValidateNetlist,
   DecodedNetlist,
   encodeNetlist,
 } from './tap02';
+import { buildCuratedBootstrapBundles } from './curatedSnapshots';
+
+export interface RefCatalogEntry {
+  canonicalName: string;
+  cpu: string;
+  id: bigint;
+  nIn: number;
+  nOut: number;
+  nState: number;
+  gateCount: number;
+  netlist: Uint8Array;
+  refMap?: Map<CircuitKey, CircuitDefinition>;
+}
+
+export interface ImportedRefTarget {
+  alias: string;
+  canonicalName: string;
+  cpu: string;
+  id: bigint;
+  nIn: number;
+  nOut: number;
+  nState: number;
+  gateCount: number;
+  callCount: number;
+}
 
 export interface CompiledCircuit {
   name: string;
@@ -38,6 +66,10 @@ export interface CompiledCircuit {
   decoded: DecodedNetlist;
   nandCount: number;
   latchCount: number;
+  refCount: number;
+  refGatesReused: number;
+  refMap: Map<CircuitKey, CircuitDefinition>;
+  refTargets: ImportedRefTarget[];
   transistorsRequired: number;
   prunedGates: number;
 }
@@ -46,11 +78,75 @@ export interface SiliconPreset {
   id: string;
   title: string;
   subtitle: string;
-  category: 'Combinational' | 'Sequential' | 'Arithmetic';
+  category: 'Combinational' | 'Sequential' | 'Arithmetic' | 'Composable REF';
   source: string;
 }
 
+export function getBuiltinRefCatalog(): Map<string, RefCatalogEntry> {
+  const bundles = buildCuratedBootstrapBundles();
+  const catalog = new Map<string, RefCatalogEntry>();
+
+  for (const b of bundles.values()) {
+    const entry: RefCatalogEntry = {
+      canonicalName: b.canonicalTapeName,
+      cpu: b.cpuAddress.toLowerCase(),
+      id: b.circuitId,
+      nIn: b.nIn,
+      nOut: b.nOut,
+      nState: b.nState,
+      gateCount: b.gateCount,
+      netlist: b.netlist,
+      refMap: b.refMap,
+    };
+    catalog.set(b.canonicalTapeName.toLowerCase(), entry);
+    catalog.set(`${b.cpuAddress.toLowerCase()}#${b.circuitId.toString()}`, entry);
+    if (b.cpuIndex !== null) {
+      catalog.set(`#${b.circuitId.toString()}@2.${b.cpuIndex}`, entry);
+      catalog.set(`${b.circuitId.toString()}@2.${b.cpuIndex}`, entry);
+    }
+  }
+  return catalog;
+}
+
+export function normalizeRefLookupKey(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^web\+tape:\/\//i, '')
+    .replace(/^tape:\/\//i, '')
+    .replace(/\/.*$/, '')
+    .toLowerCase();
+}
+
+export function extractUseRefTargets(source: string): string[] {
+  const targets = new Set<string>();
+  const lines = source.split(/\r?\n/);
+  for (const line of lines) {
+    const cleaned = line.replace(/(#|\/\/).*$/, '').trim();
+    if (!cleaned.startsWith('use ')) continue;
+    const m = cleaned.match(/^use\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*ref\s+(\S+)/i);
+    if (m) targets.add(m[1].trim());
+  }
+  return Array.from(targets);
+}
+
 export const SILICON_PRESETS: SiliconPreset[] = [
+  {
+    id: 'ref-full-adder',
+    title: 'Composable Full Adder (REF)',
+    subtitle: 'Reuses live X Layer OnlyTestXLayer #1 (1.2.0.tape) XOR silicon twice via 0x02 REF',
+    category: 'Composable REF',
+    source: `# Composable 1-Bit Full Adder via TAP-02 0x02 REF
+# Imports live X Layer XOR silicon (1.2.0.tape · 4 NANDs)
+use xor_die = ref 1.2.0.tape
+input a, b, cin
+
+wire axorb = xor_die(a, b)
+wire sum = xor_die(axorb, cin)
+wire cout = (a & b) | (cin & axorb)
+
+output S = sum
+output Cout = cout`,
+  },
   {
     id: 'full-adder',
     title: '1-Bit Full Adder',
@@ -146,13 +242,27 @@ output unanimous = sigA & sigB & sigC`,
 
 type RawElem =
   | { op: 'NAND'; a: number; b: number }
-  | { op: 'LATCH'; d: number };
+  | { op: 'LATCH'; d: number }
+  | {
+      op: 'REF';
+      cpu: string;
+      id: bigint;
+      nIns: number;
+      nOuts: number;
+      ins: number[];
+      subStateBits: number;
+      subGateCount: number;
+    };
 
 class SynthBuilder {
   elements: RawElem[] = [];
   nextSignal: number;
   // Memoize identical NAND(min(a,b), max(a,b)) for clean minimal gate counts
   private nandCache = new Map<string, number>();
+  // Track single-input inverters NOT(x) -> x so NOT(NOT(x)) collapses with 0 extra gates
+  private invertedOf = new Map<number, number>();
+  // Memoize purely combinational REF calls with identical inputs
+  private refCache = new Map<string, number[]>();
 
   constructor(nIn: number) {
     this.nextSignal = 2 + nIn;
@@ -169,6 +279,32 @@ class SynthBuilder {
     const el = this.elements[elementIndex];
     if (!el || el.op !== 'LATCH') throw new Error('Internal compiler error: bad latch patch');
     el.d = dSignal;
+  }
+
+  emitRef(entry: RefCatalogEntry, ins: number[]): number[] {
+    if (entry.nState === 0) {
+      const key = `${entry.cpu}:${entry.id.toString()}:${ins.join(',')}`;
+      const hit = this.refCache.get(key);
+      if (hit) return hit;
+    }
+    const firstSig = this.nextSignal;
+    this.nextSignal += entry.nOut;
+    this.elements.push({
+      op: 'REF',
+      cpu: entry.cpu.toLowerCase(),
+      id: entry.id,
+      nIns: entry.nIn,
+      nOuts: entry.nOut,
+      ins: [...ins],
+      subStateBits: entry.nState,
+      subGateCount: entry.gateCount,
+    });
+    const outSigs = Array.from({ length: entry.nOut }, (_, k) => firstSig + k);
+    if (entry.nState === 0) {
+      const key = `${entry.cpu}:${entry.id.toString()}:${ins.join(',')}`;
+      this.refCache.set(key, outSigs);
+    }
+    return outSigs;
   }
 
   nand(a: number, b: number, forceEmit = false): number {
@@ -192,7 +328,11 @@ class SynthBuilder {
   not(a: number): number {
     if (a === 0) return 1;
     if (a === 1) return 0;
-    return this.nand(a, a);
+    const orig = this.invertedOf.get(a);
+    if (orig !== undefined) return orig;
+    const sig = this.nand(a, a);
+    this.invertedOf.set(sig, a);
+    return sig;
   }
 
   and(a: number, b: number): number {
@@ -253,10 +393,12 @@ class SynthBuilder {
 
 type Token =
   | { type: 'IDENT'; value: string }
-  | { type: 'NUM'; value: '0' | '1' }
+  | { type: 'NUM'; value: string }
   | { type: 'OP'; value: string }
   | { type: 'LPAREN' }
   | { type: 'RPAREN' }
+  | { type: 'LBRACKET' }
+  | { type: 'RBRACKET' }
   | { type: 'COMMA' };
 
 function tokenizeExpr(expr: string, lineNum: number): Token[] {
@@ -274,18 +416,26 @@ function tokenizeExpr(expr: string, lineNum: number): Token[] {
     } else if (ch === ')') {
       tokens.push({ type: 'RPAREN' });
       i++;
+    } else if (ch === '[') {
+      tokens.push({ type: 'LBRACKET' });
+      i++;
+    } else if (ch === ']') {
+      tokens.push({ type: 'RBRACKET' });
+      i++;
     } else if (ch === ',') {
       tokens.push({ type: 'COMMA' });
       i++;
     } else if ('~!&|^'.includes(ch)) {
       tokens.push({ type: 'OP', value: ch });
       i++;
-    } else if (ch === '0' || ch === '1') {
-      if (i + 1 < expr.length && /[A-Za-z0-9_]/.test(expr[i + 1])) {
+    } else if (/[0-9]/.test(ch)) {
+      let j = i;
+      while (j < expr.length && /[0-9]/.test(expr[j])) j++;
+      if (j < expr.length && /[A-Za-z_]/.test(expr[j])) {
         throw new Error(`Line ${lineNum}: Invalid literal starting with '${ch}'`);
       }
-      tokens.push({ type: 'NUM', value: ch });
-      i++;
+      tokens.push({ type: 'NUM', value: expr.slice(i, j) });
+      i = j;
     } else if (/[A-Za-z_]/.test(ch)) {
       let j = i;
       while (j < expr.length && /[A-Za-z0-9_]/.test(expr[j])) j++;
@@ -304,6 +454,7 @@ class ExprParser {
   constructor(
     private tokens: Token[],
     private env: Map<string, number>,
+    private refEnv: Map<string, { entry: RefCatalogEntry; callCount: number }>,
     private synth: SynthBuilder,
     private lineNum: number
   ) {}
@@ -365,6 +516,9 @@ class ExprParser {
   private parsePrimary(): number {
     const tok = this.consume();
     if (tok.type === 'NUM') {
+      if (tok.value !== '0' && tok.value !== '1') {
+        throw new Error(`Line ${this.lineNum}: Signal literal must be 0 or 1, got '${tok.value}'`);
+      }
       return tok.value === '0' ? 0 : 1;
     }
     if (tok.type === 'LPAREN') {
@@ -391,6 +545,40 @@ class ExprParser {
         if (close.type !== 'RPAREN') {
           throw new Error(`Line ${this.lineNum}: Missing closing ')' for ${tok.value}(...)`);
         }
+
+        // Check imported onchain REF circuits first
+        const refRef = this.refEnv.get(tok.value);
+        if (refRef) {
+          if (args.length !== refRef.entry.nIn) {
+            throw new Error(
+              `Line ${this.lineNum}: Onchain REF '${tok.value}' (${refRef.entry.canonicalName}) expects ${refRef.entry.nIn} input(s), got ${args.length}`
+            );
+          }
+          const outSigs = this.synth.emitRef(refRef.entry, args);
+          refRef.callCount += 1;
+
+          // Optional output selector for multi-output REF: mod(a, b)[idx]
+          if (this.peek()?.type === 'LBRACKET') {
+            this.consume(); // '['
+            const idxTok = this.consume();
+            if (idxTok.type !== 'NUM') {
+              throw new Error(`Line ${this.lineNum}: Expected numeric output index inside '[...]'`);
+            }
+            const closeBracket = this.consume();
+            if (closeBracket.type !== 'RBRACKET') {
+              throw new Error(`Line ${this.lineNum}: Missing closing ']'`);
+            }
+            const outIdx = Number.parseInt(idxTok.value, 10);
+            if (!Number.isInteger(outIdx) || outIdx < 0 || outIdx >= outSigs.length) {
+              throw new Error(
+                `Line ${this.lineNum}: Output index [${outIdx}] out of range for '${tok.value}' (0..${outSigs.length - 1})`
+              );
+            }
+            return outSigs[outIdx];
+          }
+          return outSigs[0];
+        }
+
         if (upper === 'NOT' && args.length === 1) return this.synth.not(args[0]);
         if (upper === 'NAND' && args.length === 2) return this.synth.nand(args[0], args[1]);
         if (upper === 'AND' && args.length === 2) return this.synth.and(args[0], args[1]);
@@ -413,6 +601,8 @@ class ExprParser {
 }
 
 const RESERVED_KEYWORDS = new Set([
+  'USE',
+  'REF',
   'INPUT',
   'LATCH',
   'WIRE',
@@ -438,8 +628,8 @@ function assertValidSignalIdentifier(ident: string, lineNum: number, kind: strin
 }
 
 /**
- * Backward reachability dead-gate elimination pass:
- * Removes any synthesized NAND gates not reachable from tail outputs or LATCH feedback inputs,
+ * Backward reachability dead-gate elimination pass (supports NAND, LATCH & multi-output REF):
+ * Removes any synthesized elements not reachable from tail outputs or stateful elements,
  * saving real transistor token burn on X Layer while preserving exact I/O and LATCH layout.
  */
 function pruneUnreachableGates(
@@ -453,16 +643,46 @@ function pruneUnreachableGates(
     return { kept: elements, prunedCount: 0 };
   }
 
+  const elemFirstSig = new Int32Array(totalElems);
+  const elemOutCount = new Int32Array(totalElems);
+  let totalSignals = baseSig;
+  for (let idx = 0; idx < totalElems; idx++) {
+    elemFirstSig[idx] = totalSignals;
+    const el = elements[idx];
+    const outs = el.op === 'REF' ? el.nOuts : 1;
+    elemOutCount[idx] = outs;
+    totalSignals += outs;
+  }
+
+  const sigToElem = new Int32Array(totalSignals).fill(-1);
+  for (let idx = 0; idx < totalElems; idx++) {
+    const start = elemFirstSig[idx];
+    const count = elemOutCount[idx];
+    for (let k = 0; k < count; k++) {
+      sigToElem[start + k] = idx;
+    }
+  }
+
   const visited = new Uint8Array(totalElems);
   const stack: number[] = [];
 
-  // Roots: final nOut output buffer gates + all declared LATCH elements
-  for (let idx = totalElems - nOut; idx < totalElems; idx++) {
-    visited[idx] = 1;
-    stack.push(idx);
+  const markSignal = (s: number) => {
+    if (s >= baseSig && s < totalSignals) {
+      const owner = sigToElem[s];
+      if (owner >= 0 && !visited[owner]) {
+        visited[owner] = 1;
+        stack.push(owner);
+      }
+    }
+  };
+
+  // Roots: final nOut output signals + all stateful LATCH / sequential REF elements
+  for (let s = totalSignals - nOut; s < totalSignals; s++) {
+    markSignal(s);
   }
   for (let idx = 0; idx < totalElems; idx++) {
-    if (elements[idx].op === 'LATCH' && !visited[idx]) {
+    const el = elements[idx];
+    if ((el.op === 'LATCH' || (el.op === 'REF' && el.subStateBits > 0)) && !visited[idx]) {
       visited[idx] = 1;
       stack.push(idx);
     }
@@ -472,39 +692,26 @@ function pruneUnreachableGates(
     const idx = stack.pop()!;
     const el = elements[idx];
     if (el.op === 'NAND') {
-      if (el.a >= baseSig) {
-        const dep = el.a - baseSig;
-        if (dep >= 0 && dep < totalElems && !visited[dep]) {
-          visited[dep] = 1;
-          stack.push(dep);
-        }
-      }
-      if (el.b >= baseSig) {
-        const dep = el.b - baseSig;
-        if (dep >= 0 && dep < totalElems && !visited[dep]) {
-          visited[dep] = 1;
-          stack.push(dep);
-        }
-      }
+      markSignal(el.a);
+      markSignal(el.b);
+    } else if (el.op === 'LATCH') {
+      markSignal(el.d);
     } else {
-      if (el.d >= baseSig) {
-        const dep = el.d - baseSig;
-        if (dep >= 0 && dep < totalElems && !visited[dep]) {
-          visited[dep] = 1;
-          stack.push(dep);
-        }
-      }
+      for (const s of el.ins) markSignal(s);
     }
   }
 
   // Pass 1: assign compacted signal numbers in original topological order
-  const remap = new Int32Array(baseSig + totalElems);
+  const remap = new Int32Array(totalSignals);
   for (let s = 0; s < baseSig; s++) remap[s] = s;
 
   let nextSig = baseSig;
   for (let idx = 0; idx < totalElems; idx++) {
-    if (visited[idx]) {
-      remap[baseSig + idx] = nextSig++;
+    if (!visited[idx]) continue;
+    const start = elemFirstSig[idx];
+    const count = elemOutCount[idx];
+    for (let k = 0; k < count; k++) {
+      remap[start + k] = nextSig++;
     }
   }
 
@@ -515,17 +722,40 @@ function pruneUnreachableGates(
     const el = elements[idx];
     if (el.op === 'NAND') {
       kept.push({ op: 'NAND', a: remap[el.a], b: remap[el.b] });
-    } else {
+    } else if (el.op === 'LATCH') {
       kept.push({ op: 'LATCH', d: remap[el.d] });
+    } else {
+      kept.push({
+        op: 'REF',
+        cpu: el.cpu,
+        id: el.id,
+        nIns: el.nIns,
+        nOuts: el.nOuts,
+        ins: el.ins.map((s) => remap[s]),
+        subStateBits: el.subStateBits,
+        subGateCount: el.subGateCount,
+      });
     }
   }
 
   return { kept, prunedCount: totalElems - kept.length };
 }
 
-export function compileSiliconHDL(source: string, name = 'CustomCircuit'): CompiledCircuit {
+export function compileSiliconHDL(
+  source: string,
+  name = 'CustomCircuit',
+  extraRefCatalog?: Map<string, RefCatalogEntry>
+): CompiledCircuit {
   const lines = source.split(/\r?\n/);
 
+  const refCatalog = getBuiltinRefCatalog();
+  if (extraRefCatalog) {
+    for (const [k, v] of extraRefCatalog.entries()) {
+      refCatalog.set(k.toLowerCase(), v);
+    }
+  }
+
+  const useStmts: Array<{ lineNum: number; alias: string; targetRaw: string }> = [];
   const inputNames: string[] = [];
   const latchNames: string[] = [];
   const wireStmts: Array<{ lineNum: number; target: string; expr: string }> = [];
@@ -538,7 +768,15 @@ export function compileSiliconHDL(source: string, name = 'CustomCircuit'): Compi
     const cleaned = lines[i].replace(/(#|\/\/).*$/, '').trim();
     if (!cleaned) continue;
 
-    if (cleaned.startsWith('input ')) {
+    if (cleaned.startsWith('use ')) {
+      const m = cleaned.match(/^use\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*ref\s+(\S+)$/i);
+      if (!m) {
+        throw new Error(
+          `Line ${lineNum}: Expected 'use <alias> = ref <1.2.0.tape | #1@2.0 | 0xContract#1>'`
+        );
+      }
+      useStmts.push({ lineNum, alias: m[1].trim(), targetRaw: m[2].trim() });
+    } else if (cleaned.startsWith('input ')) {
       const names = cleaned
         .slice(6)
         .split(',')
@@ -587,13 +825,34 @@ export function compileSiliconHDL(source: string, name = 'CustomCircuit'): Compi
       outputStmts.push({ lineNum, target, expr });
     } else {
       throw new Error(
-        `Line ${lineNum}: Expected statement starting with input / latch / wire / next / output`
+        `Line ${lineNum}: Expected statement starting with use / input / latch / wire / next / output`
       );
     }
   }
 
   if (outputStmts.length === 0) {
     throw new Error('Circuit must declare at least one `output name = expr` (TAP-02 §3.2 requires nOut >= 1).');
+  }
+
+  const refEnv = new Map<string, { entry: RefCatalogEntry; callCount: number }>();
+  for (const u of useStmts) {
+    assertValidSignalIdentifier(u.alias, u.lineNum, 'ref alias');
+    if (refEnv.has(u.alias) || inputNames.includes(u.alias) || latchNames.includes(u.alias)) {
+      throw new Error(`Line ${u.lineNum}: Duplicate identifier '${u.alias}'`);
+    }
+    const key = normalizeRefLookupKey(u.targetRaw);
+    const entry = refCatalog.get(key);
+    if (!entry) {
+      throw new Error(
+        `Line ${u.lineNum}: Resolving onchain REF '${u.targetRaw}' from OKX X Layer... (use 1.2.0.tape, 1.2.2.tape, or any verified X Layer address)`
+      );
+    }
+    if (entry.nIn > 255 || entry.nOut > 255 || entry.nOut < 1) {
+      throw new Error(
+        `Line ${u.lineNum}: TAP-02 §3.6 forbids REF targets with nIn > 255 or nOut not in 1..255 (${entry.canonicalName})`
+      );
+    }
+    refEnv.set(u.alias, { entry, callCount: 0 });
   }
 
   const synth = new SynthBuilder(inputNames.length);
@@ -614,9 +873,11 @@ export function compileSiliconHDL(source: string, name = 'CustomCircuit'): Compi
   // Evaluate wires in order
   for (const w of wireStmts) {
     assertValidSignalIdentifier(w.target, w.lineNum, 'wire');
-    if (env.has(w.target)) throw new Error(`Line ${w.lineNum}: Signal '${w.target}' already defined`);
+    if (env.has(w.target) || refEnv.has(w.target)) {
+      throw new Error(`Line ${w.lineNum}: Signal '${w.target}' already defined`);
+    }
     const toks = tokenizeExpr(w.expr, w.lineNum);
-    const sig = new ExprParser(toks, env, synth, w.lineNum).parse();
+    const sig = new ExprParser(toks, env, refEnv, synth, w.lineNum).parse();
     env.set(w.target, sig);
   }
 
@@ -628,7 +889,7 @@ export function compileSiliconHDL(source: string, name = 'CustomCircuit'): Compi
       throw new Error(`Line ${n.lineNum}: Duplicate 'next ${n.target}' assignment`);
     }
     const toks = tokenizeExpr(n.expr, n.lineNum);
-    const dSig = new ExprParser(toks, env, synth, n.lineNum).parse();
+    const dSig = new ExprParser(toks, env, refEnv, synth, n.lineNum).parse();
     synth.patchLatch(l.elementIndex, dSig);
     l.assigned = true;
   }
@@ -651,7 +912,7 @@ export function compileSiliconHDL(source: string, name = 'CustomCircuit'): Compi
     }
     seenOutputs.add(o.target);
     const toks = tokenizeExpr(o.expr, o.lineNum);
-    const sig = new ExprParser(toks, env, synth, o.lineNum).parse();
+    const sig = new ExprParser(toks, env, refEnv, synth, o.lineNum).parse();
     outRawSigs.push(sig);
     outputNames.push(o.target);
   }
@@ -675,11 +936,57 @@ export function compileSiliconHDL(source: string, name = 'CustomCircuit'): Compi
     throw new Error(`Synthesized netlist failed TAP-02 self-check: ${first?.message ?? 'unknown'}`);
   }
 
+  // Build transitive refMap and aggregate REF reuse & state metrics from kept elements
+  const refMap = new Map<CircuitKey, CircuitDefinition>();
+  let refGatesReused = 0;
+  let refStateBits = 0;
+  const keptCallsByKey = new Map<CircuitKey, number>();
+
+  for (const el of kept) {
+    if (el.op === 'REF') {
+      refGatesReused += el.subGateCount;
+      refStateBits += el.subStateBits;
+      const k = circuitKey(el.cpu, el.id);
+      keptCallsByKey.set(k, (keptCallsByKey.get(k) ?? 0) + 1);
+    }
+  }
+
+  const refTargets: ImportedRefTarget[] = [];
+  for (const [alias, info] of refEnv.entries()) {
+    const k = circuitKey(info.entry.cpu, info.entry.id);
+    const keptCalls = keptCallsByKey.get(k) ?? 0;
+    if (keptCalls > 0) {
+      refMap.set(k, {
+        cpu: info.entry.cpu,
+        id: info.entry.id,
+        nIn: info.entry.nIn,
+        nOut: info.entry.nOut,
+        netlist: info.entry.netlist,
+      });
+      if (info.entry.refMap) {
+        for (const [subK, subDef] of info.entry.refMap.entries()) {
+          refMap.set(subK, subDef);
+        }
+      }
+      refTargets.push({
+        alias,
+        canonicalName: info.entry.canonicalName,
+        cpu: info.entry.cpu,
+        id: info.entry.id,
+        nIn: info.entry.nIn,
+        nOut: info.entry.nOut,
+        nState: info.entry.nState,
+        gateCount: info.entry.gateCount,
+        callCount: keptCalls,
+      });
+    }
+  }
+
   return {
     name,
     nIn: inputNames.length,
     nOut: outputNames.length,
-    nState: latchNames.length,
+    nState: latchNames.length + refStateBits,
     inputNames,
     outputNames,
     latchNames,
@@ -688,6 +995,10 @@ export function compileSiliconHDL(source: string, name = 'CustomCircuit'): Compi
     decoded,
     nandCount: decoded.localNandCount,
     latchCount: decoded.localLatchCount,
+    refCount: decoded.localRefCount,
+    refGatesReused,
+    refMap,
+    refTargets,
     transistorsRequired: decoded.localNandCount + decoded.localLatchCount,
     prunedGates: prunedCount,
   };
