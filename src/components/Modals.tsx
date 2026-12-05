@@ -57,19 +57,26 @@ export const XLayerWalletModal: React.FC<XLayerWalletModalProps> = ({
   const [copiedAddr, setCopiedAddr] = useState(false);
   const attemptSeqRef = useRef(0);
   const closeTimerRef = useRef<number | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
       if (closeTimerRef.current !== null) {
         window.clearTimeout(closeTimerRef.current);
       }
     };
-  }, [onClose]);
+  }, []);
 
   useEffect(() => {
     initWalletDiscovery();
@@ -377,13 +384,15 @@ export const QuickGuideModal: React.FC<QuickGuideModalProps> = ({
   onStartDemo,
   onNavigateModule,
 }) => {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, []);
 
   const liveCpus = cpuCount && cpuCount > 0 ? cpuCount : 485;
   const cards: Array<{

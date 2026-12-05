@@ -106,6 +106,14 @@ function bundleToActiveModel(bundle: OnchainCircuitBundle): ActiveCircuitModel {
   };
 }
 
+function getShareableTarget(model: ActiveCircuitModel): string {
+  const b = model.onchainBundle;
+  if (b && b.cpuIndex === null) {
+    return `${b.cpuAddress}#${b.circuitId.toString()}`;
+  }
+  return model.canonicalName;
+}
+
 function getInitialTargetParam(): string | null {
   if (typeof window === 'undefined') return null;
   const raw = new URLSearchParams(window.location.search).get('target');
@@ -121,7 +129,6 @@ function createInitialBenchState() {
 
   let initialKey = `default::${CURATED_XLAYER_CIRCUITS[0].cpuAddress.toLowerCase()}#${CURATED_XLAYER_CIRCUITS[0].circuitId}`;
   const deepTarget = getInitialTargetParam();
-  let matchedCuratedTarget = false;
   let needsRemoteInitialTarget = false;
   if (deepTarget) {
     const parsed = parseTapeTargetDetailed(deepTarget);
@@ -138,9 +145,13 @@ function createInitialBenchState() {
                 BigInt(c.circuitId) === parsed.target.circuitId
             )
           : undefined;
+      const directCacheKey = parsed.target.cpuAddress
+        ? `default::${parsed.target.cpuAddress.toLowerCase()}#${parsed.target.circuitId.toString()}`
+        : null;
       if (matchCurated) {
         initialKey = `default::${matchCurated.cpuAddress.toLowerCase()}#${matchCurated.circuitId}`;
-        matchedCuratedTarget = true;
+      } else if (directCacheKey && cache.has(directCacheKey)) {
+        initialKey = directCacheKey;
       } else {
         needsRemoteInitialTarget = true;
       }
@@ -157,7 +168,6 @@ function createInitialBenchState() {
       history: [] as BeatSample[],
       initialDeepTarget: deepTarget,
       needsRemoteInitialTarget,
-      matchedCuratedTarget,
     };
   }
   const initIn =
@@ -191,7 +201,6 @@ function createInitialBenchState() {
     history,
     initialDeepTarget: deepTarget,
     needsRemoteInitialTarget,
-    matchedCuratedTarget,
   };
 }
 
@@ -203,7 +212,7 @@ export function App() {
 
   const [boot] = useState(createInitialBenchState);
   const [queryInput, setQueryInput] = useState(
-    () => boot.initialDeepTarget ?? boot.model?.canonicalName ?? '1.2.0.tape'
+    () => boot.initialDeepTarget ?? (boot.model ? getShareableTarget(boot.model) : '1.2.0.tape')
   );
   const [customRpcUrl, setCustomRpcUrl] = useState('');
   const [copiedShareLink, setCopiedShareLink] = useState(false);
@@ -280,7 +289,7 @@ export function App() {
     }
     if (!pendingInitialTargetRef.current) {
       if (active?.sourceKind === 'xlayer-onchain' && active.canonicalName) {
-        url.searchParams.set('target', active.canonicalName);
+        url.searchParams.set('target', getShareableTarget(active));
       } else {
         url.searchParams.delete('target');
       }
@@ -389,7 +398,7 @@ export function App() {
         if (cached) {
           pendingInitialTargetRef.current = false;
           setLoadError(null);
-          setQueryInput(cached.canonicalName);
+          setQueryInput(getShareableTarget(cached));
           initializeSimulation(cached);
           const b = cached.onchainBundle;
           if (b && b.containerAddress && b.dewebPathCount > 0 && b.dewebPaths.length === 0 && b.consensus.pinnedBlock > 0) {
@@ -401,7 +410,10 @@ export function App() {
                 };
                 specimenCacheRef.current.set(cacheKey, hydrated);
                 setActive((prev) =>
-                  prev && prev.canonicalName === cached.canonicalName ? hydrated : prev
+                  prev?.onchainBundle?.cpuAddress === b.cpuAddress &&
+                  prev?.onchainBundle?.circuitId === b.circuitId
+                    ? hydrated
+                    : prev
                 );
               })
               .catch(() => {});
@@ -416,7 +428,6 @@ export function App() {
         const bundle = await fetchOnchainCircuitBundle(effectiveTarget, rpc, { deferDeweb: true });
         if (reqId !== loadSeqRef.current) return null;
         pendingInitialTargetRef.current = false;
-        setQueryInput(bundle.canonicalTapeName);
         const model: ActiveCircuitModel = {
           sourceKind: 'xlayer-onchain',
           title: `${bundle.cpuName} #${bundle.circuitId.toString()}`,
@@ -431,6 +442,7 @@ export function App() {
           refMap: bundle.refMap,
           onchainBundle: bundle,
         };
+        setQueryInput(getShareableTarget(model));
         specimenCacheRef.current.set(cacheKey, model);
         initializeSimulation(model);
 
@@ -442,7 +454,10 @@ export function App() {
               specimenCacheRef.current.set(cacheKey, hydratedModel);
               if (reqId === loadSeqRef.current) {
                 setActive((prev) =>
-                  prev && prev.canonicalName === model.canonicalName ? hydratedModel : prev
+                  prev?.onchainBundle?.cpuAddress === bundle.cpuAddress &&
+                  prev?.onchainBundle?.circuitId === bundle.circuitId
+                    ? hydratedModel
+                    : prev
                 );
               }
             })
@@ -1339,7 +1354,7 @@ export function App() {
               walletSession={walletSession}
               onWalletSessionChange={setWalletSession}
               onLoadIntoScope={handleLoadCompiledIntoScope}
-              onFeeLoaded={(fee) => setLiveFeeOkb(fee)}
+              onFeeLoaded={setLiveFeeOkb}
               customRpcUrl={customRpcUrl || undefined}
             />
           </div>

@@ -119,6 +119,8 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
   const feeReqRef = useRef(0);
   const mountedRef = useRef(true);
   const pendingTimersRef = useRef<number[]>([]);
+  const onFeeLoadedRef = useRef(onFeeLoaded);
+  onFeeLoadedRef.current = onFeeLoaded;
   const gutterRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -306,7 +308,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
         if (reqId !== feeReqRef.current) return;
         setFeeInfo({ feeWei: res.feeWei, feeOkb: res.feeOkb });
         setTransistorInfo(tInfo);
-        onFeeLoaded?.(res.feeOkb);
+        onFeeLoadedRef.current?.(res.feeOkb);
       })
       .catch((err) => {
         if (reqId !== feeReqRef.current) return;
@@ -317,7 +319,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
       .finally(() => {
         if (reqId === feeReqRef.current) setLoadingFee(false);
       });
-  }, [targetCpu, customRpcUrl, onFeeLoaded, walletSession?.address, lang]);
+  }, [targetCpu, customRpcUrl, walletSession?.address, lang]);
 
   const handleSelectPreset = (id: string) => {
     const p = SILICON_PRESETS.find((x) => x.id === id);
