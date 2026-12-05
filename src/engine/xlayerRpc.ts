@@ -134,7 +134,25 @@ export const CURATED_XLAYER_CIRCUITS: CuratedXLayerCircuit[] = [
     tag: 'High-Density',
     summary: 'Complex 32-input, 208-NAND gate circuit (1,456 bytes) freshly taped out on X Layer CPU #476.',
   },
+  {
+    label: 'SiliconScope REF Adder #7 · Live 0x02 REF Full Adder',
+    cpuIndex: 12,
+    cpuName: 'Tapeout',
+    cpuAddress: '0x10af08dc3a03076d6e58054392c357ba22873c24',
+    circuitId: 7,
+    tag: 'Live REF Proof',
+    summary: 'Compiled in SiliconHDL Studio & taped out live on X Layer (Block #77,682,482): 7 local NANDs + 2x cross-CPU 0x02 REF into 1.2.0.tape (8/8 Full Adder verified).',
+  },
 ];
+
+export const SILICONSCOPE_LIVE_TAPEOUT = {
+  canonicalName: '7.2.12.tape',
+  cpuIndex: 12,
+  cpuAddress: '0x10af08dc3a03076d6e58054392c357ba22873c24',
+  circuitId: 7,
+  txHash: '0x7f397df892cfff04f951a29b0d5b09e136991238b558833188d238d4a45e041f',
+  blockNumber: 77682482,
+} as const;
 
 export interface OperatorProbeStatus {
   operatorId: string;

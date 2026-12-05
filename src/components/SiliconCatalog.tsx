@@ -18,6 +18,7 @@ const DIE_MICROGRAPH_MAP: Record<string, string> = {
   '1-1': '/art/die-oscillator.jpg',
   '2-1': '/art/die-compact.jpg',
   '476-1': '/art/die-tapegate.jpg',
+  '12-7': '/art/die-xor.jpg',
 };
 
 export const SiliconCatalog: React.FC<SiliconCatalogProps> = ({
@@ -31,8 +32,14 @@ export const SiliconCatalog: React.FC<SiliconCatalogProps> = ({
   const [filter, setFilter] = useState<SpecimenFilter>('all');
 
   const items = useMemo(() => {
-    if (filter === 'all') return CURATED_XLAYER_CIRCUITS;
-    return CURATED_XLAYER_CIRCUITS.filter((c) => {
+    // Surface SiliconScope's own live-taped-out 0x02 REF chip right after Genesis #0
+    const ordered = [...CURATED_XLAYER_CIRCUITS].sort((a, b) => {
+      const rank = (x: typeof a) =>
+        x.cpuIndex === 0 ? 0 : x.cpuIndex === 12 ? 1 : x.cpuIndex === 1 ? 2 : x.cpuIndex === 2 ? 3 : 4;
+      return rank(a) - rank(b);
+    });
+    if (filter === 'all') return ordered;
+    return ordered.filter((c) => {
       const key = `${c.cpuIndex}-${c.circuitId}`;
       const meta = t.specimens[key];
       if (!meta) return true;

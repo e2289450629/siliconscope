@@ -260,6 +260,14 @@ describe('Live OKX X Layer Mainnet Integration (Chain ID 196)', () => {
     const audit3 = await runOnchainEquivalenceAudit(b3, 4);
     expect(audit3.allMatched).toBe(true);
 
+    // 3b) SiliconScope's own live-taped-out composable 0x02 REF Full Adder (7.2.12.tape):
+    // Verify all 8 truth-table combinations match X Layer mainnet eval() bit-for-bit!
+    const bLiveRef = await fetchOnchainCircuitBundle({ cpuIndex: 12, circuitId: 7 });
+    expect(bLiveRef.refMap.size).toBeGreaterThan(0);
+    const auditLiveRef = await runOnchainEquivalenceAudit(bLiveRef, 8);
+    expect(auditLiveRef.vectorsChecked).toBe(8);
+    expect(auditLiveRef.allMatched).toBe(true);
+
     // 4) Dynamic TAPEOUT_FEE() + Preflight check on CPU #0
     const fee = await fetchTapeoutFee(c0.cpuAddress, b0.consensus);
     expect(fee.feeWei).toBeGreaterThan(0n);

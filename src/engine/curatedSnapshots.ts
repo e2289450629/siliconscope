@@ -17,6 +17,8 @@ const BOOTSTRAP_CONSENSUS: ConsensusProof = {
   operators: [],
 };
 
+const ONLYTEST_CPU = '0x839bdd6fa7a66416a609a735e11de5411b98574e';
+const ONLYTEST_HEX = '0x00000002000003000000020000040000000300000400000005000006';
 const SUBCIRCUIT_102_CPU = '0xf044d395c91e77459e6b2155015e14f0dd9b349f';
 const SUBCIRCUIT_102_HEX =
   '0x0100000701000009000000020000020000000300000300000004000005000000060000060000000200000500000008000008000000070000070000000a00000a';
@@ -39,6 +41,7 @@ interface RawSnapshotSpec {
   dewebPathCount: number;
   dewebPaths: string[];
   includeRef102?: boolean;
+  includeRefOnlyTest?: boolean;
 }
 
 const RAW_SNAPSHOTS: RawSnapshotSpec[] = [
@@ -117,6 +120,26 @@ const RAW_SNAPSHOTS: RawSnapshotSpec[] = [
     dewebPaths: ['index.html'],
   },
   {
+    cpuIndex: 12,
+    cpuName: 'Tapeout',
+    cpuAddress: '0x10af08dc3a03076d6e58054392c357ba22873c24',
+    circuitId: 7n,
+    canonicalTapeName: '7.2.12.tape',
+    nIn: 3,
+    nOut: 2,
+    nState: 0,
+    gateCount: 15,
+    netlistHex:
+      '0x02839bdd6fa7a66416a609a735e11de5411b98574e0000000000000001020100000200000302839bdd6fa7a66416a609a735e11de5411b98574e0000000000000001020100000500000400000002000003000000040000050000000700000800000006000006000000090000090000000100000a0000000100000b',
+    owner: '0xa0e8b3df7654cd60dba28a81d82d60f54158f3a3',
+    containerAddress: '0x1d0b12d5dbaff9970c3dd7382337266ef82b1d4d',
+    isContainerOpened: false,
+    isContainerLive: false,
+    dewebPathCount: 0,
+    dewebPaths: [],
+    includeRefOnlyTest: true,
+  },
+  {
     cpuIndex: null,
     cpuName: 'BEM OTC',
     cpuAddress: SUBCIRCUIT_102_CPU,
@@ -138,6 +161,7 @@ const RAW_SNAPSHOTS: RawSnapshotSpec[] = [
 
 export function buildCuratedBootstrapBundles(): Map<string, OnchainCircuitBundle> {
   const sub102Bytes = hexToBytes(SUBCIRCUIT_102_HEX.slice(2));
+  const onlyTestBytes = hexToBytes(ONLYTEST_HEX.slice(2));
   const map = new Map<string, OnchainCircuitBundle>();
 
   for (const s of RAW_SNAPSHOTS) {
@@ -150,6 +174,15 @@ export function buildCuratedBootstrapBundles(): Map<string, OnchainCircuitBundle
         nIn: 0,
         nOut: 1,
         netlist: sub102Bytes,
+      });
+    }
+    if (s.includeRefOnlyTest) {
+      refMap.set(circuitKey(ONLYTEST_CPU, 1n), {
+        cpu: ONLYTEST_CPU,
+        id: 1n,
+        nIn: 2,
+        nOut: 1,
+        netlist: onlyTestBytes,
       });
     }
     const cacheKey = `default::${s.cpuAddress.toLowerCase()}#${s.circuitId.toString()}`;

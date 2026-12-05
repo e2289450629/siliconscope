@@ -35,7 +35,7 @@ export const I18N = {
     autoDemoStop: 'Stop Test',
     // Left Wafer Die Cassette Tray
     cassetteTitle: 'Onchain Silicon Specimens',
-    filterAll: 'All (4)',
+    filterAll: 'All (5)',
     filterComb: 'Logic',
     filterSeq: 'Clocked',
     filterDeweb: 'DeWEB',
@@ -77,6 +77,14 @@ export const I18N = {
         badge: '208G Bus',
         category: 'deweb',
       },
+      '12-7': {
+        code: '7.2.12.tape',
+        name: 'REF Full Adder #7',
+        arch: '7 NAND + 2x REF · Built by SiliconScope',
+        summary: 'Live X Layer mainnet chip compiled in SiliconHDL & taped out at block #77,682,482 reusing 1.2.0.tape via 0x02 REF.',
+        badge: 'LIVE REF',
+        category: 'comb',
+      },
     } as Record<string, DieSpecimenCopy>,
     // Active Die Microscope & Logic Analyzer
     presetTags: {
@@ -84,6 +92,7 @@ export const I18N = {
       '1-1': { name: 'My4004 #1', tag: 'REF' },
       '2-1': { name: 'Xehemoth #1', tag: '21B' },
       '476-1': { name: 'TapeGate #1', tag: '208G' },
+      '12-7': { name: 'REF Adder #7', tag: 'LIVE' },
     } as Record<string, { name: string; tag: string }>,
     openProofBtn: 'Full Audit Report',
     controlsTitle: 'DIP Stimulus & Waveform Scope',

@@ -9,11 +9,18 @@
 
 > Live Chain Verified: Connects directly from the browser to **OKX Primary RPC** (`https://rpc.xlayer.tech`) and **dRPC** (`https://xlayer.drpc.org`) under **TAP-10 §4.1** byte-for-byte pinned-block quorum, auditing 485+ live TapeOut processors on X Layer Mainnet.
 
+### Live Mainnet Proof — Composable `0x02 REF` Chip Taped Out by SiliconScope
+SiliconScope is not just a read-only viewer: we compiled our **`Composable 1-Bit Full Adder`** in SiliconHDL Studio (reusing genesis X Layer XOR silicon `1.2.0.tape` twice via `0x02 REF`, burning only **7 local NAND transistors** for a **15-gate Full Adder**) and taped it out live on OKX X Layer Mainnet:
+- **Live Onchain Circuit:** **`7.2.12.tape`** (`CPU #12`, Circuit `#7` · 123 bytes · 8/8 truth-table vectors verified onchain)
+- **Inspect & Verify Live in SiliconScope:** https://siliconscope.vercel.app/?target=7.2.12.tape&view=proof
+- **OKLink Mainnet TapeOut Transaction (Block `#77,682,482`):** https://www.oklink.com/xlayer/tx/0x7f397df892cfff04f951a29b0d5b09e136991238b558833188d238d4a45e041f
+
 ### Direct Deep-Links (Live on X Layer Mainnet)
+- **SiliconScope Live `0x02 REF` Chip (`7.2.12.tape`) + 8/8 Proof:** https://siliconscope.vercel.app/?target=7.2.12.tape&view=proof
 - **Genesis XOR Cell (`1.2.0.tape`) + Proof:** https://siliconscope.vercel.app/?target=1.2.0.tape&view=proof
 - **Sequential REF Oscillator (`My4004 #1`):** https://siliconscope.vercel.app/?target=1.2.1.tape
 - **208-Gate `TapeGate #1` + Live DeWEB Sandbox:** https://siliconscope.vercel.app/?target=1.2.476.tape&view=deweb
-- **Composable `0x02 REF` SiliconHDL Studio:** https://siliconscope.vercel.app/?view=compiler
+- **Composable `0x02 REF` SiliconHDL Studio + Native Mint:** https://siliconscope.vercel.app/?view=compiler
 
 ---
 

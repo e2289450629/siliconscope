@@ -39,6 +39,7 @@ import {
   NetworkSealReport,
   OnchainCircuitBundle,
   parseTapeTargetDetailed,
+  SILICONSCOPE_LIVE_TAPEOUT,
   XLAYER_CONFIG,
 } from './engine/xlayerRpc';
 import { EquivalenceCertificate } from './engine/equivalence';
@@ -905,6 +906,19 @@ export function App() {
                     </div>
 
                     <div className="die-bezel-right">
+                      {active.canonicalName === SILICONSCOPE_LIVE_TAPEOUT.canonicalName && (
+                        <a
+                          href={`${XLAYER_CONFIG.explorerUrl}/tx/${SILICONSCOPE_LIVE_TAPEOUT.txHash}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-secondary btn-sm"
+                          style={{ textDecoration: 'none' }}
+                          title={`Taped out live on X Layer Block #${SILICONSCOPE_LIVE_TAPEOUT.blockNumber.toLocaleString()}`}
+                        >
+                          <CheckCircle2 size={11} color="var(--signal-hi)" />
+                          TapeOut Tx <ExternalLink size={10} />
+                        </a>
+                      )}
                       {active.sourceKind === 'xlayer-onchain' && (
                         <button
                           type="button"
