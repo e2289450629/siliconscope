@@ -1,0 +1,19 @@
+{
+  "spec": "TAP-10 DeWEB Site Upload Manifest",
+  "targetChip": "7.2.12.tape",
+  "cpuContract": "0x10af08dc3a03076d6e58054392c357ba22873c24",
+  "circuitId": 7,
+  "erc6551Container": "0x1d0b12d5dbaff9970c3dd7382337266ef82b1d4d",
+  "chainId": 196,
+  "containerOpenFeeOkb": "0.08",
+  "siteRegistryPutFileFeeOkb": "0",
+  "files": [
+    {
+      "path": "index.html",
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 5888,
+      "chunks24k": 1,
+      "sha256": "0x4f84e1e551dab3ce4bf8f5f868a1bff2be79392e2e58fef11f32286ffe32d294"
+    }
+  ]
+}

@@ -855,7 +855,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
                     <span>
                       {lang === 'zh'
                         ? `死门剪枝优化器已自动剔除 ${compileResult.compiled.prunedGates} 个冗余逻辑门。`
-                        : `Dead-Gate Optimizer pruned -${compileResult.compiled.prunedGates} unused gate(s).`}
+                        : `Dead-Gate Optimizer pruned ${compileResult.compiled.prunedGates} unused gate(s).`}
                     </span>
                   </div>
                 )}

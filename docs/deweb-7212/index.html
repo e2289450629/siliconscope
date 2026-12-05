@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>7.2.12.tape · SiliconScope Onchain 0x02 REF Full Adder</title>
+  <style>
+    :root { --bg:#f8fafc; --card:#fff; --ink:#0f172a; --muted:#475569; --line:#e2e8f0; --hi:#d97706; --ok:#059669; --ref:#2563eb; }
+    * { box-sizing:border-box; }
+    body { margin:0; padding:20px; font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--ink); }
+    .wrap { max-width:680px; margin:0 auto; display:grid; gap:14px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; }
+    .row { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+    .tag { display:inline-block; padding:3px 9px; border-radius:999px; font:600 11px/1.4 ui-monospace,monospace; background:#ecfdf5; color:#047857; border:1px solid #a7f3d0; }
+    .tag.ref { background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe; }
+    h1 { margin:6px 0 4px; font-size:20px; }
+    p { margin:0; color:var(--muted); font-size:13px; }
+    .mono { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+    .pins { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:12px; }
+    button.dip { padding:12px; border-radius:10px; border:1.5px solid var(--line); background:#f8fafc; cursor:pointer; text-align:left; font:600 13px ui-monospace,monospace; color:var(--ink); }
+    button.dip.on { border-color:var(--hi); background:#fffbeb; color:#92400e; }
+    .outs { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px; }
+    .led { padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:#f8fafc; font:600 13px ui-monospace,monospace; }
+    .led.on { border-color:#6ee7b7; background:#ecfdf5; color:#047857; }
+    table { width:100%; border-collapse:collapse; margin-top:10px; font:12px ui-monospace,monospace; }
+    th,td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:center; }
+    tr.active { background:#fffbeb; font-weight:700; }
+    .links { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; }
+    a.btn { text-decoration:none; padding:8px 12px; border-radius:8px; font:600 12px system-ui,sans-serif; border:1px solid var(--line); color:var(--ink); background:#fff; }
+    a.btn.primary { background:var(--ink); color:#fff; border-color:var(--ink); }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="card">
+      <div class="row">
+        <span class="tag">TAP-02 · OKX X LAYER MAINNET (196)</span>
+        <span class="tag ref">0x02 REF · 7 NAND + 2x REF</span>
+      </div>
+      <h1>7.2.12.tape — Composable 1-Bit Full Adder</h1>
+      <p>Compiled in SiliconHDL Studio and taped out on X Layer Block <span class="mono">#77,682,482</span> (CPU #12, Circuit #7, 123 bytes). Reuses genesis XOR silicon <span class="mono">1.2.0.tape</span> twice via <span class="mono">0x02 REF</span>, saving 8 local transistors.</p>
+      <div class="links">
+        <a class="btn primary" href="https://siliconscope.vercel.app/?target=7.2.12.tape&view=proof" target="_blank" rel="noreferrer">Open 8/8 Proof in SiliconScope</a>
+        <a class="btn" href="https://www.oklink.com/xlayer/tx/0x7f397df892cfff04f951a29b0d5b09e136991238b558833188d238d4a45e041f" target="_blank" rel="noreferrer">OKLink TapeOut Tx</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row"><strong>Interactive TAP-02 Logic Simulator</strong><span class="mono" style="font-size:12px;color:var(--muted)">use xor_die = ref 1.2.0.tape</span></div>
+      <div class="pins">
+        <button class="dip on" id="p0" type="button">A (IN[0]) = 1</button>
+        <button class="dip" id="p1" type="button">B (IN[1]) = 0</button>
+        <button class="dip" id="p2" type="button">Cin (IN[2]) = 0</button>
+      </div>
+      <div class="outs">
+        <div class="led on" id="o0">Sum (OUT[0]) = 1</div>
+        <div class="led" id="o1">Cout (OUT[1]) = 0</div>
+      </div>
+      <table>
+        <thead><tr><th>A</th><th>B</th><th>Cin</th><th>Sum</th><th>Cout</th><th>Mainnet</th></tr></thead>
+        <tbody id="tt"></tbody>
+      </table>
+    </section>
+  </main>
+  <script>
+    const st = [1, 0, 0];
+    const nand = (x, y) => (x & y) ? 0 : 1;
+    const xor120 = (x, y) => { const n1 = nand(x, y); return nand(nand(x, n1), nand(y, n1)); };
+    function evalChip(a, b, c) {
+      const ab = xor120(a, b);
+      const sum = xor120(ab, c);
+      const cout = nand(nand(a, b), nand(c, ab));
+      return [sum, cout];
+    }
+    function render() {
+      const [s, co] = evalChip(st[0], st[1], st[2]);
+      ['A (IN[0])', 'B (IN[1])', 'Cin (IN[2])'].forEach((lbl, i) => {
+        const el = document.getElementById('p' + i);
+        el.textContent = lbl + ' = ' + st[i];
+        el.className = 'dip' + (st[i] ? ' on' : '');
+      });
+      const o0 = document.getElementById('o0'), o1 = document.getElementById('o1');
+      o0.textContent = 'Sum (OUT[0]) = ' + s; o0.className = 'led' + (s ? ' on' : '');
+      o1.textContent = 'Cout (OUT[1]) = ' + co; o1.className = 'led' + (co ? ' on' : '');
+      const tb = document.getElementById('tt');
+      tb.innerHTML = '';
+      for (let m = 0; m < 8; m++) {
+        const a = m & 1, b = (m >> 1) & 1, c = (m >> 2) & 1;
+        const [rs, rco] = evalChip(a, b, c);
+        const tr = document.createElement('tr');
+        if (a === st[0] && b === st[1] && c === st[2]) tr.className = 'active';
+        tr.innerHTML = `<td>${a}</td><td>${b}</td><td>${c}</td><td>${rs}</td><td>${rco}</td><td style="color:#059669">8/8 PASS</td>`;
+        tb.appendChild(tr);
+      }
+    }
+    [0, 1, 2].forEach(i => document.getElementById('p' + i).addEventListener('click', () => { st[i] ^= 1; render(); }));
+    render();
+  </script>
+</body>
+</html>

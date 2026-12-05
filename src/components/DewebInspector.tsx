@@ -69,16 +69,18 @@ const SAMPLE_DEWEB_HTML = `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Hello X Layer DeWEB</title>
+  <title>7.2.12.tape · SiliconScope Onchain 0x02 REF Proof Card</title>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 24px; background: #f5f7f9; color: #111927; }
-    .card { max-width: 480px; padding: 20px; border: 1px solid #d8e0ea; border-radius: 8px; background: #fff; }
+    body { font-family: system-ui, sans-serif; margin: 24px; background: #f8fafc; color: #0f172a; }
+    .card { max-width: 520px; padding: 20px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+    .pill { display:inline-block; font:600 11px ui-monospace,monospace; padding:3px 8px; border-radius:999px; background:#ecfdf5; color:#047857; border:1px solid #a7f3d0; }
   </style>
 </head>
 <body>
   <div class="card">
-    <h2>Onchain DeWEB Starter · OKX X Layer</h2>
-    <p>Verified byte-for-byte via TAP-10 SiteRegistry SHA-256.</p>
+    <span class="pill">7.2.12.tape · OKX X LAYER (196) · BLOCK #77,682,482</span>
+    <h2>Composable 0x02 REF Full Adder</h2>
+    <p>7 local NANDs + 2x REF (1.2.0.tape) · 123 bytes · 8/8 mainnet eval() verified via TAP-02 &amp; TAP-10 SHA-256.</p>
   </div>
 </body>
 </html>`;
