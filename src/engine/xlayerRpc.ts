@@ -254,9 +254,40 @@ const OKB_TRANSISTOR_BEACON = '0x1059ad62cabb6a6925bb65aa617300556c60a51b';
 
 const MAX_ABI_DYNAMIC_BYTES = 4 * 1024 * 1024; // 4 MB guard against untrusted RPC
 const MAX_ABI_ARRAY_ITEMS = 128;
+const ZERO_U256_HEX = '0x' + '0'.repeat(64);
+const MAX_U256 = (1n << 256n) - 1n;
 
 export function isValidEvmAddress(addr: string): boolean {
   return /^0x[0-9a-fA-F]{40}$/.test(addr.trim());
+}
+
+export function isSafeCustomRpcUrl(raw: string): boolean {
+  const clean = raw.trim();
+  if (!clean) return true;
+  try {
+    const u = new URL(clean);
+    if (u.protocol === 'https:') return Boolean(u.hostname);
+    if (u.protocol === 'http:') {
+      return u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function mergeConsensus(a: ConsensusProof, b: ConsensusProof): ConsensusProof {
+  const rank = (m: ConsensusProof['mode']) => (m === 'mismatch' ? 2 : m === 'single-fallback' ? 1 : 0);
+  const mode = rank(a.mode) >= rank(b.mode) ? a.mode : b.mode;
+  const pinnedBlock = a.pinnedBlock > 0 ? a.pinnedBlock : b.pinnedBlock;
+  const pinnedBlockHex = a.pinnedBlock > 0 ? a.pinnedBlockHex : b.pinnedBlockHex;
+  return {
+    mode,
+    pinnedBlock,
+    pinnedBlockHex,
+    operators: a.operators.length >= b.operators.length ? a.operators : b.operators,
+    mismatchDetail: a.mismatchDetail ?? b.mismatchDetail,
+  };
 }
 
 export function formatWeiToOkb(wei: bigint): string {
@@ -269,7 +300,7 @@ export function formatWeiToOkb(wei: bigint): string {
 
 function padU256(val: bigint | number): string {
   const b = BigInt(val);
-  if (b < 0n) throw new Error('Negative uint256');
+  if (b < 0n || b > MAX_U256) throw new Error('uint256 out of range');
   return b.toString(16).padStart(64, '0');
 }
 
@@ -579,7 +610,7 @@ async function jsonRpcSingle(
 }
 
 async function callOperator(
-  op: (typeof XLAYER_CONFIG.operators)[number],
+  op: { urls: readonly string[] },
   method: string,
   params: unknown[]
 ): Promise<{ endpoint: string; result: string; latencyMs: number }> {
@@ -604,23 +635,47 @@ const consensusCache = new Map<string, { ts: number; promise: Promise<ConsensusP
  */
 export async function probeDualOperators(customRpcUrl?: string): Promise<ConsensusProof> {
   const cacheKey = (customRpcUrl ?? '').trim();
+  if (cacheKey && !isSafeCustomRpcUrl(cacheKey)) {
+    throw new Error('Custom RPC URL must use https:// (or http://localhost for local nodes).');
+  }
   const cached = consensusCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < CONSENSUS_CACHE_TTL_MS) {
     return cached.promise;
   }
 
   const run = (async (): Promise<ConsensusProof> => {
-    const ops = customRpcUrl
+    const ops = cacheKey
       ? [
           ...XLAYER_CONFIG.operators,
-          { id: 'custom', label: 'Custom User RPC', urls: [customRpcUrl] },
+          { id: 'custom', label: 'Custom User RPC', urls: [cacheKey] },
         ]
       : [...XLAYER_CONFIG.operators];
 
     const results: OperatorProbeStatus[] = await Promise.all(
       ops.map(async (op) => {
         try {
-          const res = await callOperator(op as (typeof XLAYER_CONFIG.operators)[number], 'eth_blockNumber', []);
+          if (op.id === 'custom') {
+            const [chainRes, blkRes] = await Promise.all([
+              callOperator(op, 'eth_chainId', []),
+              callOperator(op, 'eth_blockNumber', []),
+            ]);
+            const chainId = Number(BigInt(chainRes.result));
+            if (chainId !== XLAYER_CONFIG.chainId) {
+              throw new Error(
+                `Custom RPC reported chain ID ${chainId}, expected OKX X Layer Mainnet (${XLAYER_CONFIG.chainId}).`
+              );
+            }
+            const blk = Number(BigInt(blkRes.result));
+            return {
+              operatorId: op.id,
+              label: op.label,
+              endpoint: blkRes.endpoint,
+              ok: true,
+              blockNumber: blk,
+              latencyMs: blkRes.latencyMs,
+            };
+          }
+          const res = await callOperator(op, 'eth_blockNumber', []);
           const blk = Number(BigInt(res.result));
           return {
             operatorId: op.id,
@@ -643,6 +698,13 @@ export async function probeDualOperators(customRpcUrl?: string): Promise<Consens
         }
       })
     );
+
+    if (cacheKey) {
+      const customOp = results.find((r) => r.operatorId === 'custom');
+      if (customOp && !customOp.ok) {
+        throw new Error(customOp.error || 'Custom X Layer RPC node failed health check.');
+      }
+    }
 
     const liveBlocks = results
       .filter((r) => r.ok && r.blockNumber !== null)
@@ -748,7 +810,10 @@ export async function fetchNetworkSealReport(customRpcUrl?: string): Promise<Net
     consensusRpcRead('eth_getStorageAt', [XLAYER_CONFIG.contracts.domainBinding, XLAYER_CONFIG.implSlot], consensus),
   ]);
 
-  consensus = cpuCountRes.consensus;
+  consensus = mergeConsensus(
+    mergeConsensus(cpuCountRes.consensus, factoryImplRes.consensus),
+    mergeConsensus(siteImplRes.consensus, bindingImplRes.consensus)
+  );
   const factoryImpl = decodeAbiAddress(factoryImplRes.value);
   const siteRegistryImpl = decodeAbiAddress(siteImplRes.value);
   const domainBindingImpl = decodeAbiAddress(bindingImplRes.value);
@@ -787,7 +852,7 @@ export async function fetchCpuWindow(
       const address = decodeAbiAddress(addrRes.value);
       const [nameRes, nextIdRes] = await Promise.all([
         ethCall(address, SEL.name, consensus).catch(() => ({ value: '0x' })),
-        ethCall(address, SEL.nextId, consensus).catch(() => ({ value: '0x0' })),
+        ethCall(address, SEL.nextId, consensus).catch(() => ({ value: ZERO_U256_HEX })),
       ]);
       const nextId = Number(decodeAbiUint(nextIdRes.value));
       return {
@@ -895,6 +960,16 @@ export async function simulateTapeoutPreflight(
     throw new Error('Invalid X Layer processor contract address');
   }
   const { feeWei, feeOkb, consensus } = await fetchTapeoutFee(cpuAddress, undefined, customRpcUrl);
+  const cpuCheck = await verifyIsRegisteredCpu(cpuAddress, consensus);
+  if (!cpuCheck.isCpu) {
+    return {
+      cpuAddress,
+      feeWei,
+      feeOkb,
+      status: 'reverted',
+      message: `Address ${cpuAddress} is not a registered TapeOut processor on X Layer Factory.`,
+    };
+  }
   const calldata = encodeTapeoutCalldata(netlist, nIn, nOut);
   const liveOp = consensus.operators.find((o) => o.ok);
   if (!liveOp) throw new Error('No live X Layer RPC endpoint available');
@@ -904,8 +979,9 @@ export async function simulateTapeoutPreflight(
     data: calldata,
     value: '0x' + feeWei.toString(16),
   };
-  if (fromAddress && isValidEvmAddress(fromAddress)) {
-    txObj.from = fromAddress;
+  const hasFrom = Boolean(fromAddress && isValidEvmAddress(fromAddress));
+  if (hasFrom) {
+    txObj.from = fromAddress!;
   }
 
   try {
@@ -920,6 +996,26 @@ export async function simulateTapeoutPreflight(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     const lower = msg.toLowerCase();
+    const isTransportError =
+      lower.includes('abort') ||
+      lower.includes('timeout') ||
+      lower.includes('timed out') ||
+      lower.includes('failed to fetch') ||
+      lower.includes('networkerror') ||
+      lower.includes('http 4') ||
+      lower.includes('http 5') ||
+      lower.includes('rate limit') ||
+      lower.includes('too many requests');
+    if (isTransportError) {
+      return {
+        cpuAddress,
+        feeWei,
+        feeOkb,
+        status: 'reverted',
+        message: `RPC preflight request failed (${msg}). Retry in a moment.`,
+      };
+    }
+
     const isNetlistOrFeeError =
       lower.includes('tapeout fee') ||
       lower.includes('opcode') ||
@@ -929,13 +1025,24 @@ export async function simulateTapeoutPreflight(
       lower.includes('nout') ||
       lower.includes('ref');
 
-    if (!isNetlistOrFeeError) {
+    const looksLikeBalanceOrBurnRevert =
+      lower.includes('revert') ||
+      lower.includes('insufficient') ||
+      lower.includes('balance') ||
+      lower.includes('erc1155') ||
+      lower.includes('burn') ||
+      lower.includes('allowance') ||
+      lower.includes('funds');
+
+    if (!isNetlistOrFeeError && looksLikeBalanceOrBurnRevert) {
       return {
         cpuAddress,
         feeWei,
         feeOkb,
         status: 'needs-transistors',
-        message: `X Layer contract passed TAPEOUT_FEE (${feeOkb} OKB) and TAP-02 netlist validation; anonymous eth_call halted at transistor burn step (connect a funded wallet with OKB + TapeOut transistor tokens to broadcast).`,
+        message: hasFrom
+          ? `X Layer contract validated TAPEOUT_FEE (${feeOkb} OKB) and TAP-02 netlist; connected wallet ${fromAddress!.slice(0, 6)}...${fromAddress!.slice(-4)} needs sufficient OKB and ERC-1155 NAND/LATCH transistors on this CPU.`
+          : `X Layer contract validated TAPEOUT_FEE (${feeOkb} OKB) and TAP-02 netlist; wallet-free eth_call halted at transistor/OKB balance check (connect a funded wallet and mint transistors above to deploy).`,
       };
     }
     return {
@@ -977,9 +1084,15 @@ export async function fetchAndVerifyDewebFile(
   // 1) fileInfo(address, string) -> (uint32 size, string contentType, bytes32 sha256, uint64 updatedAt, uint32 chunkCount)
   const infoData = SEL.fileInfo + padAddress(containerAddress) + padU256(64) + encPath;
   const infoRes = await ethCall(siteReg, infoData, consensus);
-  consensus = infoRes.consensus;
+  consensus = mergeConsensus(consensus, infoRes.consensus);
 
-  const size = Number(decodeAbiUint(infoRes.value, 0));
+  const sizeBig = decodeAbiUint(infoRes.value, 0);
+  if (sizeBig > BigInt(MAX_ABI_DYNAMIC_BYTES)) {
+    throw new Error(
+      `DeWEB file size (${sizeBig.toString()} bytes) exceeds browser safety cap (${MAX_ABI_DYNAMIC_BYTES} bytes).`
+    );
+  }
+  const size = Number(sizeBig);
   const ctOffset = Number(decodeAbiUint(infoRes.value, 1));
   const contentTypeBytes = decodeAbiBytesAtOffset(infoRes.value, ctOffset);
   const contentType = new TextDecoder('utf-8', { fatal: false }).decode(contentTypeBytes) || 'application/octet-stream';
@@ -993,7 +1106,7 @@ export async function fetchAndVerifyDewebFile(
   if (size <= RANGE_LIMIT) {
     const readData = SEL.read + padAddress(containerAddress) + padU256(64) + encPath;
     const readRes = await ethCall(siteReg, readData, consensus);
-    consensus = readRes.consensus;
+    consensus = mergeConsensus(consensus, readRes.consensus);
     bytes = decodeAbiSingleBytes(readRes.value);
   } else {
     const chunks: Uint8Array[] = [];
@@ -1008,7 +1121,7 @@ export async function fetchAndVerifyDewebFile(
         padU256(len) +
         encPath;
       const rrRes = await ethCall(siteReg, rrData, consensus);
-      consensus = rrRes.consensus;
+      consensus = mergeConsensus(consensus, rrRes.consensus);
       chunks.push(decodeAbiSingleBytes(rrRes.value));
     }
     const merged = new Uint8Array(chunks.reduce((acc, c) => acc + c.length, 0));
@@ -1089,10 +1202,17 @@ export function parseTapeTargetDetailed(input: string): ParsedTapeTargetResult {
       return { ok: false, error: 'TAP-10 §2.2 forbids leading zeros in canonical .tape names.' };
     }
     const cid = BigInt(idStr);
-    if (cid < 1n) {
-      return { ok: false, error: 'TAP-10 §2.2: Circuit #ID starts at 1 (there is no circuit #0).' };
+    if (cid < 1n || cid > MAX_U256) {
+      return { ok: false, error: 'TAP-10 §2.2: Circuit #ID must be >= 1 and within uint256.' };
     }
-    return { ok: true, target: { circuitId: cid, cpuIndex: Number(cpuStr) } };
+    if (cpuStr.length > 10) {
+      return { ok: false, error: 'CPU index out of range.' };
+    }
+    const cpuIdx = Number(cpuStr);
+    if (!Number.isSafeInteger(cpuIdx) || cpuIdx < 0 || cpuIdx > 0xffffffff) {
+      return { ok: false, error: 'CPU index out of range.' };
+    }
+    return { ok: true, target: { circuitId: cid, cpuIndex: cpuIdx } };
   }
 
   const mShort = trimmed.match(/^#?(\d+)@2\.(\d+)$/);
@@ -1102,17 +1222,24 @@ export function parseTapeTargetDetailed(input: string): ParsedTapeTargetResult {
       return { ok: false, error: 'TAP-10 §2.2 forbids leading zeros in shorthand circuit names.' };
     }
     const cid = BigInt(idStr);
-    if (cid < 1n) {
-      return { ok: false, error: 'TAP-10 §2.2: Circuit #ID starts at 1 (there is no circuit #0).' };
+    if (cid < 1n || cid > MAX_U256) {
+      return { ok: false, error: 'TAP-10 §2.2: Circuit #ID must be >= 1 and within uint256.' };
     }
-    return { ok: true, target: { circuitId: cid, cpuIndex: Number(cpuStr) } };
+    if (cpuStr.length > 10) {
+      return { ok: false, error: 'CPU index out of range.' };
+    }
+    const cpuIdx = Number(cpuStr);
+    if (!Number.isSafeInteger(cpuIdx) || cpuIdx < 0 || cpuIdx > 0xffffffff) {
+      return { ok: false, error: 'CPU index out of range.' };
+    }
+    return { ok: true, target: { circuitId: cid, cpuIndex: cpuIdx } };
   }
 
   const mAddr = trimmed.match(/^(0x[a-fA-F0-9]{40})[#:\s]+(\d+)$/);
   if (mAddr) {
     const cid = BigInt(mAddr[2]);
-    if (cid < 1n) {
-      return { ok: false, error: 'TAP-02 §1: Circuit #ID starts at 1 (there is no circuit #0).' };
+    if (cid < 1n || cid > MAX_U256) {
+      return { ok: false, error: 'TAP-02 §1: Circuit #ID must be >= 1 and within uint256.' };
     }
     return { ok: true, target: { cpuAddress: mAddr[1].toLowerCase(), circuitId: cid } };
   }
@@ -1158,12 +1285,12 @@ export async function fetchDewebContainerMeta(
       XLAYER_CONFIG.contracts.domainBinding,
       SEL.isContainerLive + padAddress(containerAddress),
       consensus
-    ).catch(() => ({ value: '0x0' })),
+    ).catch(() => ({ value: ZERO_U256_HEX })),
     ethCall(
       XLAYER_CONFIG.contracts.siteRegistry,
       SEL.pathCount + padAddress(containerAddress),
       consensus
-    ).catch(() => ({ value: '0x0' })),
+    ).catch(() => ({ value: ZERO_U256_HEX })),
     ethCall(
       XLAYER_CONFIG.contracts.siteRegistry,
       SEL.pathsRange + padAddress(containerAddress) + padU256(0) + padU256(20),
@@ -1209,7 +1336,7 @@ export async function fetchOnchainCircuitBundle(
           )
         : Promise.resolve(null),
     ]);
-    consensus = countRes.consensus;
+    consensus = mergeConsensus(consensus, countRes.consensus);
     const totalCpus = Number(decodeAbiUint(countRes.value, 0));
     if (cpuIndex < 0 || cpuIndex >= totalCpus) {
       throw new Error(
@@ -1220,7 +1347,7 @@ export async function fetchOnchainCircuitBundle(
       throw new Error(`Failed to resolve CPU #${cpuIndex} address from X Layer Factory.`);
     }
     cpuAddress = decodeAbiAddress(addrRes.value);
-    consensus = addrRes.consensus;
+    consensus = mergeConsensus(consensus, addrRes.consensus);
     verifiedCpus.add(cpuAddress);
   } else {
     // Verify ProcessorFactory.isCPU() in parallel with initial circuit calls (still strictly enforced before returning)
@@ -1241,7 +1368,7 @@ export async function fetchOnchainCircuitBundle(
     const normAddr = addr.toLowerCase();
     if (!verifiedCpus.has(normAddr)) {
       const chk = await verifyIsRegisteredCpu(normAddr, consensus);
-      consensus = chk.consensus;
+      consensus = mergeConsensus(consensus, chk.consensus);
       if (!chk.isCpu) {
         throw new Error(
           `TAP-02 §3.6 violation: REF target ${normAddr} is not a registered TapeOut processor on X Layer Factory.`
@@ -1254,7 +1381,7 @@ export async function fetchOnchainCircuitBundle(
       ethCall(normAddr, SEL.circuitInfo + padU256(id), consensus),
       ethCall(normAddr, SEL.netlist + padU256(id), consensus),
     ]);
-    consensus = infoRes.consensus;
+    consensus = mergeConsensus(consensus, mergeConsensus(infoRes.consensus, nlRes.consensus));
 
     const nIn = Number(decodeAbiUint(infoRes.value, 0));
     const nOut = Number(decodeAbiUint(infoRes.value, 1));
@@ -1278,11 +1405,12 @@ export async function fetchOnchainCircuitBundle(
     return { nIn, nOut, nState, gateCount, netlist };
   }
 
+  let rootLoadError: unknown = null;
   const [cpuCheckRes, rootData, nameRes, ownerRes, containerRes, openedRes] = await Promise.all([
     pendingCpuCheck ?? Promise.resolve({ isCpu: true, consensus }),
     loadCircuitAndRefs(cpuAddress, circuitId, 0).catch((err) => {
-      if (pendingCpuCheck) return null;
-      throw err;
+      rootLoadError = err;
+      return null;
     }),
     ethCall(cpuAddress, SEL.name, consensus).catch(() => ({ value: '0x' })),
     ethCall(cpuAddress, SEL.ownerOf + padU256(circuitId), consensus).catch(() => ({ value: '0x' })),
@@ -1295,16 +1423,17 @@ export async function fetchOnchainCircuitBundle(
       XLAYER_CONFIG.contracts.opener,
       SEL.isOpened + padAddress(cpuAddress) + padU256(circuitId),
       consensus
-    ).catch(() => ({ value: '0x0' })),
+    ).catch(() => ({ value: ZERO_U256_HEX })),
   ]);
 
-  consensus = cpuCheckRes.consensus;
+  consensus = mergeConsensus(consensus, cpuCheckRes.consensus);
   if (!cpuCheckRes.isCpu) {
     throw new Error(
       `TAP-10 not-tapeout: Address ${cpuAddress} is not a registered TapeOut processor on X Layer Factory.`
     );
   }
   if (!rootData) {
+    if (rootLoadError instanceof Error) throw rootLoadError;
     throw new Error(`Failed to fetch circuit #${circuitId.toString()} from ${cpuAddress}.`);
   }
 

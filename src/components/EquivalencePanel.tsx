@@ -23,9 +23,12 @@ interface EquivalencePanelProps {
   bundle: OnchainCircuitBundle | null;
   triggerSeq?: number;
   expanded?: boolean;
+  customRpcUrl?: string;
+  initialCert?: EquivalenceCertificate | null;
   walletSession?: ConnectedSession | null;
   onRequestConnectWallet?: () => void;
   onVerified?: (cert: EquivalenceCertificate) => void;
+  onError?: (message: string) => void;
 }
 
 const SAMPLE_OPTIONS = [4, 8, 12] as const;
@@ -35,16 +38,29 @@ export const EquivalencePanel: React.FC<EquivalencePanelProps> = ({
   bundle,
   triggerSeq = 0,
   expanded = false,
+  customRpcUrl,
+  initialCert = null,
   walletSession,
   onRequestConnectWallet,
   onVerified,
+  onError,
 }) => {
   const t = I18N[lang];
   const [sampleCount, setSampleCount] = useState<number>(4);
   const [running, setRunning] = useState(false);
   const [signing, setSigning] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [cert, setCert] = useState<EquivalenceCertificate | null>(null);
+  const [cert, setCert] = useState<EquivalenceCertificate | null>(() => {
+    if (
+      initialCert &&
+      bundle &&
+      initialCert.target.cpuAddress.toLowerCase() === bundle.cpuAddress.toLowerCase() &&
+      initialCert.target.circuitId === bundle.circuitId.toString()
+    ) {
+      return initialCert;
+    }
+    return null;
+  });
   const [error, setError] = useState<string | null>(null);
   const [importVerifyResult, setImportVerifyResult] = useState<{
     valid: boolean;
@@ -59,9 +75,19 @@ export const EquivalencePanel: React.FC<EquivalencePanelProps> = ({
     runSeqRef.current += 1;
     setRunning(false);
     setSigning(false);
-    setCert(null);
+    if (
+      initialCert &&
+      bundle &&
+      initialCert.target.cpuAddress.toLowerCase() === bundle.cpuAddress.toLowerCase() &&
+      initialCert.target.circuitId === bundle.circuitId.toString()
+    ) {
+      setCert(initialCert);
+    } else {
+      setCert(null);
+    }
     setError(null);
     setProgress(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bundleId]);
 
   const handleRun = async () => {
@@ -71,15 +97,22 @@ export const EquivalencePanel: React.FC<EquivalencePanelProps> = ({
     setError(null);
     setProgress({ done: 0, total: sampleCount });
     try {
-      const result = await runOnchainEquivalenceAudit(bundle, sampleCount, (done, total) => {
-        if (reqId === runSeqRef.current) setProgress({ done, total });
-      });
+      const result = await runOnchainEquivalenceAudit(
+        bundle,
+        sampleCount,
+        (done, total) => {
+          if (reqId === runSeqRef.current) setProgress({ done, total });
+        },
+        customRpcUrl
+      );
       if (reqId !== runSeqRef.current) return;
       setCert(result);
       onVerified?.(result);
     } catch (err) {
       if (reqId !== runSeqRef.current) return;
-      setError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      onError?.(msg);
     } finally {
       if (reqId === runSeqRef.current) setRunning(false);
     }
@@ -143,7 +176,7 @@ export const EquivalencePanel: React.FC<EquivalencePanelProps> = ({
     a.href = url;
     a.download = `tap02-proof-${cert.target.canonicalName.replace(/[^a-z0-9.-]/gi, '_')}-blk${cert.pinnedBlock}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleVerifyImportedFile = async (files: FileList | null) => {

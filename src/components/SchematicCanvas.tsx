@@ -818,31 +818,26 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                     : `${n.label} (${n.sublabel}) = ${val}`}
                 </title>
 
-                {/* Left Input Pin Leads */}
-                {n.inSignals.length === 1 && (
-                  <circle
-                    cx={0}
-                    cy={NODE_H / 2}
-                    r={2.8}
-                    fill={(signals[n.inSignals[0]] ?? 0) ? (isLight ? '#d97706' : '#f0a500') : isLight ? '#64748b' : '#475569'}
-                  />
-                )}
-                {n.inSignals.length >= 2 && (
-                  <>
+                {/* Left Input Pin Leads (exact match to edge pinOffset for 1, 2, or N inputs) */}
+                {n.inSignals.slice(0, 6).map((sig, pinIdx) => {
+                  const pinOffset =
+                    n.inSignals.length === 2
+                      ? pinIdx === 0
+                        ? -8
+                        : 8
+                      : n.inSignals.length > 2
+                      ? (pinIdx - (n.inSignals.length - 1) / 2) * 5
+                      : 0;
+                  return (
                     <circle
+                      key={`pin-${pinIdx}`}
                       cx={0}
-                      cy={NODE_H / 2 - 8}
+                      cy={NODE_H / 2 + pinOffset}
                       r={2.8}
-                      fill={(signals[n.inSignals[0]] ?? 0) ? (isLight ? '#d97706' : '#f0a500') : isLight ? '#64748b' : '#475569'}
+                      fill={(signals[sig] ?? 0) ? (isLight ? '#d97706' : '#f0a500') : isLight ? '#64748b' : '#475569'}
                     />
-                    <circle
-                      cx={0}
-                      cy={NODE_H / 2 + 8}
-                      r={2.8}
-                      fill={(signals[n.inSignals[1]] ?? 0) ? (isLight ? '#d97706' : '#f0a500') : isLight ? '#64748b' : '#475569'}
-                    />
-                  </>
-                )}
+                  );
+                })}
 
                 {/* Right Output Solder Pad */}
                 {n.kind !== 'OUTPUT' && (

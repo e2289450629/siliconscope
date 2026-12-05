@@ -182,7 +182,7 @@ export const I18N = {
     autoDemoStop: '停止实测',
     // Left Wafer Die Cassette Tray
     cassetteTitle: 'X Layer 链上晶圆样本槽',
-    filterAll: '全部 (4)',
+    filterAll: '全部 (5)',
     filterComb: '组合门',
     filterSeq: '时序/嵌套',
     filterDeweb: '含容器',
@@ -224,6 +224,14 @@ export const I18N = {
         badge: '208门阵列',
         category: 'deweb',
       },
+      '12-7': {
+        code: '7.2.12.tape',
+        name: 'REF 全加器 #7',
+        arch: '7 与非门 + 2x REF · SiliconScope 实链流片',
+        summary: '在 SiliconHDL 综合台编译并于区块 #77,682,482 实链流片，通过 0x02 REF 复用 1.2.0.tape。',
+        badge: 'LIVE REF',
+        category: 'comb',
+      },
     } as Record<string, DieSpecimenCopy>,
     // Active Die Microscope & Logic Analyzer
     presetTags: {
@@ -231,6 +239,7 @@ export const I18N = {
       '1-1': { name: 'My4004 #1', tag: 'REF' },
       '2-1': { name: 'Xehemoth #1', tag: '21B' },
       '476-1': { name: 'TapeGate #1', tag: '208门' },
+      '12-7': { name: 'REF 全加器 #7', tag: 'LIVE' },
     } as Record<string, { name: string; tag: string }>,
     openProofBtn: '完整审计报告',
     controlsTitle: '引脚拨码激励与数字示波器',
@@ -274,7 +283,7 @@ export const I18N = {
     // Processor Registry View
     dirSealTitle: '官方核心合约 ERC-1967 实现印章与自定义共识节点',
     dirCpuTitle: 'OKX X Layer 主网已部署处理器索引表',
-    dirLookupPlaceholder: '输入编号 0..477',
+    dirLookupPlaceholder: '输入编号 0..N',
     dirLookupBtn: '跳转',
     dirFilterNonEmpty: '仅显示非空处理器',
     dirInspect: '透视 #1',

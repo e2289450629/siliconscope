@@ -16,11 +16,18 @@ import {
   fetchNetworkSealReport,
   fetchOnchainCircuitBundle,
   fetchTapeoutFee,
+  isSafeCustomRpcUrl,
+  mergeConsensus,
   parseTapeTarget,
   parseTapeTargetDetailed,
+  probeDualOperators,
   simulateTapeoutPreflight,
 } from '../xlayerRpc';
-import { runOnchainEquivalenceAudit, verifyCertificateIntegrity } from '../equivalence';
+import {
+  computeCertificateCommitment,
+  runOnchainEquivalenceAudit,
+  verifyCertificateIntegrity,
+} from '../equivalence';
 
 describe('TAP-02 Core Netlist Engine', () => {
   it('encodes, decodes, and evaluates a single NAND gate with LSB-first bit packing', () => {
@@ -50,6 +57,31 @@ describe('TAP-02 Core Netlist Engine', () => {
     expect(decodeAndValidateNetlist(okGate, 2, 0).valid).toBe(false);
     // Not enough outputs produced
     expect(decodeAndValidateNetlist(okGate, 2, 2).valid).toBe(false);
+    // Reject invalid REF u8 bounds in encodeNetlist
+    expect(() =>
+      encodeNetlist([
+        {
+          op: 'REF',
+          cpu: '0x00000000000000000000000000000000000000aa',
+          id: 1n,
+          nIns: 256,
+          nOuts: 1,
+          ins: new Array(256).fill(0),
+        },
+      ])
+    ).toThrow(/nIns out of u8 range/);
+    expect(() =>
+      encodeNetlist([
+        {
+          op: 'REF',
+          cpu: '0x00000000000000000000000000000000000000aa',
+          id: 1n,
+          nIns: 0,
+          nOuts: 0,
+          ins: [],
+        },
+      ])
+    ).toThrow(/nOuts out of u8 range/);
   });
 
   it('handles LATCH backward feedback and nested REF subcircuits with state slicing', () => {
@@ -150,10 +182,152 @@ describe('SiliconHDL Compiler', () => {
       cpuAddress: '0x0565ea48ca41ae559d8d491dbb0a9ec945db551b',
       circuitId: 1n,
     });
-    // Reject circuit #0, leading zeros, and missing area code 2
+    // Reject circuit #0, leading zeros, missing area code 2, and overflow indices
     expect(parseTapeTargetDetailed('0.2.0.tape').ok).toBe(false);
     expect(parseTapeTargetDetailed('01.2.0.tape').ok).toBe(false);
     expect(parseTapeTargetDetailed('4246.0.tape').ok).toBe(false);
+    expect(parseTapeTargetDetailed('1.2.99999999999999999999999.tape').ok).toBe(false);
+    expect(parseTapeTargetDetailed('#1@2.99999999999999999999999').ok).toBe(false);
+  });
+
+  it('preserves # in documented REF shorthand/contract syntax and guards deep expression nesting', () => {
+    const shortRef = compileSiliconHDL(
+      `use xor_die = ref #1@2.0 # trailing inline comment
+       input a, b
+       output y = xor_die(a, b)`,
+      'ShortRefTest'
+    );
+    expect(shortRef.refCount).toBe(1);
+    expect(
+      evaluateOneBeat(
+        { nIn: shortRef.nIn, nOut: shortRef.nOut, netlist: shortRef.netlist },
+        [1, 0],
+        [],
+        shortRef.refMap
+      ).outputs
+    ).toEqual([1]);
+
+    const addrRef = compileSiliconHDL(
+      `use xor_die = ref 0x839bdd6fa7a66416a609a735e11de5411b98574e#1 # contract ref
+       input a, b
+       output y = xor_die(a, b)`,
+      'AddrRefTest'
+    );
+    expect(addrRef.refCount).toBe(1);
+    expect(
+      evaluateOneBeat(
+        { nIn: addrRef.nIn, nOut: addrRef.nOut, netlist: addrRef.netlist },
+        [1, 1],
+        [],
+        addrRef.refMap
+      ).outputs
+    ).toEqual([0]);
+
+    const deepExpr = `${'('.repeat(150)}a${')'.repeat(150)}`;
+    expect(() => compileSiliconHDL(`input a\noutput y = ${deepExpr}`)).toThrow(/nesting depth/);
+  });
+
+  it('enforces consensus monotonicity, safe custom RPC URLs, and strict certificate tamper checks', async () => {
+    const dual = { mode: 'dual-verified' as const, pinnedBlock: 100, pinnedBlockHex: '0x64', operators: [] };
+    const single = { mode: 'single-fallback' as const, pinnedBlock: 100, pinnedBlockHex: '0x64', operators: [] };
+    const mismatch = {
+      mode: 'mismatch' as const,
+      pinnedBlock: 100,
+      pinnedBlockHex: '0x64',
+      operators: [],
+      mismatchDetail: 'divergent',
+    };
+    expect(mergeConsensus(dual, single).mode).toBe('single-fallback');
+    expect(mergeConsensus(single, dual).mode).toBe('single-fallback');
+    expect(mergeConsensus(single, mismatch).mode).toBe('mismatch');
+
+    expect(isSafeCustomRpcUrl('https://rpc.xlayer.tech')).toBe(true);
+    expect(isSafeCustomRpcUrl('http://localhost:8545')).toBe(true);
+    expect(isSafeCustomRpcUrl('http://127.0.0.1:8545')).toBe(true);
+    expect(isSafeCustomRpcUrl('http://evil.example.com')).toBe(false);
+    expect(isSafeCustomRpcUrl('javascript:alert(1)')).toBe(false);
+    await expect(probeDualOperators('http://evil.example.com')).rejects.toThrow(/https:\/\//);
+
+    const base = {
+      spec: 'TAP-02/1.0-Equivalence-Audit' as const,
+      verifiedAtUtc: '2026-12-05T00:00:00.000Z',
+      network: 'OKX X Layer Mainnet',
+      chainId: 196,
+      pinnedBlock: 77682482,
+      consensusMode: 'dual-verified',
+      rpcOperators: [{ label: 'OKX', endpoint: 'https://rpc.xlayer.tech', ok: true, latencyMs: 50 }],
+      factorySealBeacon: '0xf70d1ed4f62cf3780157b0b421b7e2f45bd0991c',
+      factorySealCircuitImpl: '0x977f217887e085d298cb3819cdad5a0ee35f29b2',
+      target: {
+        canonicalName: '1.2.0.tape',
+        cpuAddress: '0x839bdd6fa7a66416a609a735e11de5411b98574e',
+        cpuName: 'OnlyTestXLayer',
+        circuitId: '1',
+        nIn: 2,
+        nOut: 1,
+        nState: 0,
+        gateCount: 4,
+        netlistBytes: 28,
+        refDependencies: [],
+      },
+      vectorsChecked: 0,
+      allMatched: true,
+      vectors: [],
+    };
+    // Empty-vector forged certificate must fail even with valid SHA-256 commitment
+    const emptyCert = { ...base, commitmentSha256: await computeCertificateCommitment(base) };
+    expect((await verifyCertificateIntegrity(emptyCert)).valid).toBe(false);
+
+    // Self-contradictory vector (outputs differ while match=true) must fail
+    const badVecBase = {
+      ...base,
+      vectorsChecked: 1,
+      vectors: [
+        {
+          index: 0,
+          label: 'Truth #0',
+          inputHex: '0x00',
+          stateInHex: '0x',
+          localOutputHex: '0x00',
+          onchainOutputHex: '0x01',
+          localNewStateHex: '0x',
+          onchainNewStateHex: '0x',
+          match: true,
+        },
+      ],
+    };
+    const badVecCert = { ...badVecBase, commitmentSha256: await computeCertificateCommitment(badVecBase) };
+    expect((await verifyCertificateIntegrity(badVecCert)).valid).toBe(false);
+
+    // Tampering with verifiedAtUtc / rpcOperators on a valid cert must invalidate commitment
+    const goodBase = {
+      ...base,
+      vectorsChecked: 1,
+      vectors: [
+        {
+          index: 0,
+          label: 'Truth #0',
+          inputHex: '0x00',
+          stateInHex: '0x',
+          localOutputHex: '0x00',
+          onchainOutputHex: '0x00',
+          localNewStateHex: '0x',
+          onchainNewStateHex: '0x',
+          match: true,
+        },
+      ],
+    };
+    const goodCert = { ...goodBase, commitmentSha256: await computeCertificateCommitment(goodBase) };
+    expect((await verifyCertificateIntegrity(goodCert)).valid).toBe(true);
+    expect(
+      (await verifyCertificateIntegrity({ ...goodCert, verifiedAtUtc: '2099-01-01T00:00:00.000Z' })).valid
+    ).toBe(false);
+    expect((await verifyCertificateIntegrity({ ...goodCert, rpcOperators: [] })).valid).toBe(false);
+
+    // Consensus mismatch cert must be rejected even with valid commitment
+    const mmBase = { ...goodBase, consensusMode: 'mismatch' };
+    const mmCert = { ...mmBase, commitmentSha256: await computeCertificateCommitment(mmBase) };
+    expect((await verifyCertificateIntegrity(mmCert)).valid).toBe(false);
   });
 
   it('prunes unreachable dead gates and rejects duplicate next/output or reserved identifiers', () => {

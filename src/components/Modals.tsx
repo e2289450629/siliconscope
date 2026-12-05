@@ -24,6 +24,7 @@ import {
   FALLBACK_ICONS,
   getAvailableWallets,
   initWalletDiscovery,
+  isUserRejectedError,
   requestWithTimeout,
 } from '../engine/walletProvider';
 import { Lang } from '../i18n';
@@ -58,12 +59,17 @@ export const XLayerWalletModal: React.FC<XLayerWalletModalProps> = ({
   const closeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
     return () => {
+      window.removeEventListener('keydown', onKeyDown);
       if (closeTimerRef.current !== null) {
         window.clearTimeout(closeTimerRef.current);
       }
     };
-  }, []);
+  }, [onClose]);
 
   useEffect(() => {
     initWalletDiscovery();
@@ -101,23 +107,25 @@ export const XLayerWalletModal: React.FC<XLayerWalletModalProps> = ({
             params: [{ chainId: XLAYER_CONFIG.chainIdHex }],
           });
           chain = XLAYER_CONFIG.chainIdHex;
-        } catch {
-          try {
-            await target.provider.request({
-              method: 'wallet_addEthereumChain',
-              params: [
-                {
-                  chainId: XLAYER_CONFIG.chainIdHex,
-                  chainName: XLAYER_CONFIG.name,
-                  nativeCurrency: { name: 'OKB', symbol: 'OKB', decimals: 18 },
-                  rpcUrls: ['https://rpc.xlayer.tech'],
-                  blockExplorerUrls: [XLAYER_CONFIG.explorerUrl],
-                },
-              ],
-            });
-            chain = XLAYER_CONFIG.chainIdHex;
-          } catch {
-            // Keep connected even if user declined network switch
+        } catch (switchErr) {
+          if (!isUserRejectedError(switchErr)) {
+            try {
+              await target.provider.request({
+                method: 'wallet_addEthereumChain',
+                params: [
+                  {
+                    chainId: XLAYER_CONFIG.chainIdHex,
+                    chainName: XLAYER_CONFIG.name,
+                    nativeCurrency: { name: 'OKB', symbol: 'OKB', decimals: 18 },
+                    rpcUrls: ['https://rpc.xlayer.tech'],
+                    blockExplorerUrls: [XLAYER_CONFIG.explorerUrl],
+                  },
+                ],
+              });
+              chain = XLAYER_CONFIG.chainIdHex;
+            } catch {
+              // Keep connected even if user declined network switch
+            }
           }
         }
       }
@@ -369,6 +377,14 @@ export const QuickGuideModal: React.FC<QuickGuideModalProps> = ({
   onStartDemo,
   onNavigateModule,
 }) => {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const liveCpus = cpuCount && cpuCount > 0 ? cpuCount : 485;
   const cards: Array<{
     keyNum: string;

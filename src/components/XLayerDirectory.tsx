@@ -15,6 +15,7 @@ import {
 import {
   CpuSummary,
   fetchCpuWindow,
+  isSafeCustomRpcUrl,
   NetworkSealReport,
   XLAYER_CONFIG,
 } from '../engine/xlayerRpc';
@@ -25,6 +26,7 @@ interface XLayerDirectoryProps {
   seal: NetworkSealReport | null;
   cpus: CpuSummary[];
   loading: boolean;
+  directoryError?: string | null;
   customRpcUrl: string;
   onChangeCustomRpc: (url: string) => void;
   onRefresh: (overrideRpc?: string) => void;
@@ -38,6 +40,7 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
   seal,
   cpus,
   loading,
+  directoryError,
   customRpcUrl,
   onChangeCustomRpc,
   onRefresh,
@@ -83,10 +86,14 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
     []
   );
 
-  // Clear local page cache when custom RPC changes
+  // Clear local page cache when custom RPC changes and clamp page when totalPages changes
   useEffect(() => {
     pageCacheRef.current.clear();
   }, [customRpcUrl]);
+
+  useEffect(() => {
+    setPage((p) => Math.min(p, Math.max(0, totalPages - 1)));
+  }, [totalPages]);
 
   useEffect(() => {
     if (totalCpus <= 0) return;
@@ -144,8 +151,13 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
 
   const handleLookupCpu = async (e: React.FormEvent) => {
     e.preventDefault();
-    const num = Number.parseInt(lookupIdx.trim(), 10);
-    if (!Number.isInteger(num) || num < 0 || (seal && num >= seal.cpuCount)) {
+    const raw = lookupIdx.trim();
+    if (!/^\d+$/.test(raw)) {
+      setLookupErr(seal ? `Enter 0..${seal.cpuCount - 1}` : 'Invalid CPU index');
+      return;
+    }
+    const num = Number.parseInt(raw, 10);
+    if (!Number.isSafeInteger(num) || num < 0 || (seal && num >= seal.cpuCount)) {
       setLookupErr(seal ? `Enter 0..${seal.cpuCount - 1}` : 'Invalid CPU index');
       return;
     }
@@ -257,9 +269,9 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
           </div>
         </div>
 
-        {(lookupErr || pageErr) && (
+        {(directoryError || lookupErr || pageErr) && (
           <div style={{ padding: '10px 12px 0' }}>
-            <div className="alert alert-fault">{lookupErr ?? pageErr}</div>
+            <div className="alert alert-fault">{directoryError ?? lookupErr ?? pageErr}</div>
           </div>
         )}
 
@@ -396,7 +408,13 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
           <span>{t.dirSealTitle}</span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
             {seal && (
-              <span className="badge badge-ok">
+              <span
+                className={`badge ${
+                  seal.factorySealValid && seal.siteRegistrySealValid && seal.domainBindingSealValid
+                    ? 'badge-ok'
+                    : 'badge-fault'
+                }`}
+              >
                 {seal.factorySealValid && seal.siteRegistrySealValid && seal.domainBindingSealValid
                   ? '3/3 VERIFIED'
                   : 'CHECK'}
@@ -433,11 +451,7 @@ export const XLayerDirectory: React.FC<XLayerDirectoryProps> = ({
                 onSubmit={(e) => {
                   e.preventDefault();
                   const clean = rpcDraft.trim();
-                  const isSafeRpc =
-                    !clean ||
-                    /^https:\/\/\S+$/i.test(clean) ||
-                    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?$/i.test(clean);
-                  if (!isSafeRpc) {
+                  if (!isSafeCustomRpcUrl(clean)) {
                     setRpcErr('Custom RPC must use https:// (or http://localhost for local nodes)');
                     return;
                   }

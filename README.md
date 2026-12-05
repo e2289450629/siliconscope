@@ -64,7 +64,7 @@ Until now, builders taping out circuits on X Layer had no dedicated workbench to
 ### 6. Paginated Multi-Circuit CPU Registry, Dynamic `TAPEOUT_FEE()` & ERC-1967 Seal Audit
 - Live paginated index (`Genesis 0..` / `Newest`) across all **485+ deployed CPUs** on X Layer `ProcessorFactory` (`0x1f09daefa827f02cbb40967cc91b259763760761`) with direct index jump, name/address filtering, and multi-circuit probing (`#1`, `#2`, `#3`, `#N`).
 - Dynamically queries each CPU contract's `TAPEOUT_FEE()` (`0xadfb2b69`, currently `0.0013 OKB` on X Layer) with wallet-free `eth_call` preflight simulation before broadcasting `tapeout()`.
-- Automated test suite (**14/14 passing**) verifies all official `TapeOutProtocol/TAPs` TAP-02 reference vectors (256-case `popcount8_3151`, sequential latches, REF subcircuits, 8 ill-formed rejections, 5 §5 packing edge cases), composable `0x02 REF` HDL compilation, certificate SHA-256 tamper detection, and live X Layer Mainnet integration.
+- Automated test suite (**16/16 passing**) verifies all official `TapeOutProtocol/TAPs` TAP-02 reference vectors (256-case `popcount8_3151`, sequential latches, REF subcircuits, 8 ill-formed rejections, 5 §5 packing edge cases), composable `0x02 REF` HDL compilation, certificate SHA-256 tamper detection, and live X Layer Mainnet integration.
 
 ---
 

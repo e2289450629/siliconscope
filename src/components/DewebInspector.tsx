@@ -25,6 +25,7 @@ import { I18N, Lang } from '../i18n';
 interface DewebInspectorProps {
   lang: Lang;
   bundle: OnchainCircuitBundle | null;
+  customRpcUrl?: string;
   onQuickSwitchChip?: (cpuIndex: number, circuitId: number) => void;
 }
 
@@ -111,6 +112,7 @@ function guessContentType(name: string, fallback?: string): string {
 export const DewebInspector: React.FC<DewebInspectorProps> = ({
   lang,
   bundle,
+  customRpcUrl,
   onQuickSwitchChip,
 }) => {
   const t = I18N[lang];
@@ -132,7 +134,7 @@ export const DewebInspector: React.FC<DewebInspectorProps> = ({
     : null;
 
   const isRenderableHtml = useMemo(() => {
-    if (!file || file.textPreview === null) return false;
+    if (!file || !file.sha256Match || file.textPreview === null) return false;
     const lowerPath = file.path.toLowerCase();
     const lowerCt = file.contentType.toLowerCase();
     return (
@@ -153,12 +155,18 @@ export const DewebInspector: React.FC<DewebInspectorProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const verified = await fetchAndVerifyDewebFile(cur.containerAddress, path, cur.consensus);
+      const verified = await fetchAndVerifyDewebFile(
+        cur.containerAddress,
+        path,
+        undefined,
+        customRpcUrl
+      );
       if (reqId !== reqSeqRef.current) return;
       setFile(verified);
       const lowerPath = verified.path.toLowerCase();
       const lowerCt = verified.contentType.toLowerCase();
       const canPreview =
+        verified.sha256Match &&
         verified.textPreview !== null &&
         (lowerCt.includes('text/html') ||
           lowerCt.includes('image/svg+xml') ||
@@ -166,7 +174,7 @@ export const DewebInspector: React.FC<DewebInspectorProps> = ({
           lowerPath.endsWith('.htm') ||
           lowerPath.endsWith('.svg') ||
           /^\s*<!doctype\s+html/i.test(verified.textPreview));
-      setActiveTab(canPreview ? 'preview' : 'source');
+      setActiveTab(!verified.sha256Match ? 'audit' : canPreview ? 'preview' : 'source');
     } catch (err) {
       if (reqId !== reqSeqRef.current) return;
       setFile(null);
@@ -174,7 +182,7 @@ export const DewebInspector: React.FC<DewebInspectorProps> = ({
     } finally {
       if (reqId === reqSeqRef.current) setLoading(false);
     }
-  }, []);
+  }, [customRpcUrl]);
 
   useEffect(() => {
     reqSeqRef.current += 1;
@@ -212,7 +220,7 @@ export const DewebInspector: React.FC<DewebInspectorProps> = ({
     a.href = url;
     a.download = file.path.split('/').pop() || 'deweb-file.bin';
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handlePackageFiles = async (fileList: FileList | null) => {
@@ -233,6 +241,7 @@ export const DewebInspector: React.FC<DewebInspectorProps> = ({
       }
       setPackagedAssets(items);
     } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
       setPackaging(false);
     }
   };
@@ -293,7 +302,7 @@ export const DewebInspector: React.FC<DewebInspectorProps> = ({
     a.href = url;
     a.download = 'tap10-deweb-manifest.json';
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const totalPackBytes = packagedAssets.reduce((s, a) => s + a.size, 0);
@@ -473,8 +482,8 @@ export const DewebInspector: React.FC<DewebInspectorProps> = ({
                     </div>
                   </div>
 
-                  {/* Tab 1: Isolated Sandboxed Live DeWEB Renderer */}
-                  {activeTab === 'preview' && isRenderableHtml && file.textPreview !== null && (
+                  {/* Tab 1: Isolated Sandboxed Live DeWEB Renderer (strictly gated on SHA-256 verification) */}
+                  {activeTab === 'preview' && file.sha256Match && isRenderableHtml && file.textPreview !== null && (
                     <div className="deweb-sandbox-frame">
                       <div className="deweb-sandbox-chrome">
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
@@ -501,11 +510,18 @@ export const DewebInspector: React.FC<DewebInspectorProps> = ({
 
                   {/* Tab 2: Verified Source Code */}
                   {(activeTab === 'source' || (!isRenderableHtml && activeTab === 'preview')) &&
-                    file.textPreview !== null && (
+                    (file.textPreview !== null ? (
                       <pre className="code-snippet-box" style={{ maxHeight: '380px', whiteSpace: 'pre-wrap' }}>
                         {file.textPreview}
                       </pre>
-                    )}
+                    ) : (
+                      <div className="alert alert-cobalt">
+                        <span>
+                          Binary asset or payload larger than 256 KB ({file.size.toLocaleString()} bytes). Use{' '}
+                          <strong>Save File</strong> or inspect <strong>Hash Audit</strong>.
+                        </span>
+                      </div>
+                    ))}
 
                   {/* Tab 3: Cryptographic Chunk & Storage Metadata Audit */}
                   {activeTab === 'audit' && (
@@ -631,8 +647,8 @@ export const DewebInspector: React.FC<DewebInspectorProps> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {packagedAssets.map((a) => (
-                      <tr key={a.path}>
+                    {packagedAssets.map((a, idx) => (
+                      <tr key={`${a.path}-${idx}`}>
                         <td style={{ fontWeight: 600, color: 'var(--ink-primary)' }}>{a.path}</td>
                         <td>{a.contentType}</td>
                         <td className="tabular">{a.size.toLocaleString()}</td>

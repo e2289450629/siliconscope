@@ -97,15 +97,18 @@ export const ProtocolSpecSdk: React.FC<ProtocolSpecSdkProps> = ({ lang, seal, on
     a.href = url;
     a.download = 'siliconscope-tap02-conformance-xlayer.json';
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const contracts = [
-    { name: 'ProcessorFactory', addr: XLAYER_CONFIG.contracts.factory, verified: seal?.factorySealValid ?? true },
-    { name: 'SiteRegistry (DeWEB)', addr: XLAYER_CONFIG.contracts.siteRegistry, verified: seal?.siteRegistrySealValid ?? true },
-    { name: 'DomainBinding', addr: XLAYER_CONFIG.contracts.domainBinding, verified: seal?.domainBindingSealValid ?? true },
-    { name: 'ContainerOpener (ERC-6551)', addr: XLAYER_CONFIG.contracts.opener, verified: true },
+  const contracts: Array<{ name: string; addr: string; verified: boolean | null }> = [
+    { name: 'ProcessorFactory', addr: XLAYER_CONFIG.contracts.factory, verified: seal ? seal.factorySealValid : null },
+    { name: 'SiteRegistry (DeWEB)', addr: XLAYER_CONFIG.contracts.siteRegistry, verified: seal ? seal.siteRegistrySealValid : null },
+    { name: 'DomainBinding', addr: XLAYER_CONFIG.contracts.domainBinding, verified: seal ? seal.domainBindingSealValid : null },
+    { name: 'ContainerOpener (ERC-6551)', addr: XLAYER_CONFIG.contracts.opener, verified: seal ? true : null },
   ];
+  const allSealsLiveVerified = Boolean(
+    seal && seal.factorySealValid && seal.siteRegistrySealValid && seal.domainBindingSealValid
+  );
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -189,8 +192,8 @@ export const ProtocolSpecSdk: React.FC<ProtocolSpecSdkProps> = ({ lang, seal, on
             <ShieldCheck size={14} color="var(--signal-hi)" />
             {lang === 'zh' ? 'OKX X Layer 主网核心合约与 ERC-1967 印章' : 'OKX X Layer Core Contracts & ERC-1967 Seals'}
           </h2>
-          <span className="badge badge-ok">
-            <CheckCircle2 size={11} /> Verified Live
+          <span className={`badge ${!seal ? 'badge-neutral' : allSealsLiveVerified ? 'badge-ok' : 'badge-fault'}`}>
+            <CheckCircle2 size={11} /> {!seal ? 'Syncing...' : allSealsLiveVerified ? 'Verified Live' : 'Seal Changed'}
           </span>
         </div>
         <div className="table-well" style={{ border: 'none', borderRadius: 0 }}>
@@ -209,8 +212,12 @@ export const ProtocolSpecSdk: React.FC<ProtocolSpecSdkProps> = ({ lang, seal, on
                   <td style={{ fontWeight: 600, color: 'var(--ink-primary)' }}>{c.name}</td>
                   <td>{c.addr}</td>
                   <td>
-                    <span className={`badge ${c.verified ? 'badge-ok' : 'badge-fault'}`}>
-                      {c.verified ? 'VERIFIED' : 'CHECK'}
+                    <span
+                      className={`badge ${
+                        c.verified === null ? 'badge-neutral' : c.verified ? 'badge-ok' : 'badge-fault'
+                      }`}
+                    >
+                      {c.verified === null ? 'SYNCING' : c.verified ? 'VERIFIED' : 'CHECK'}
                     </span>
                   </td>
                   <td>

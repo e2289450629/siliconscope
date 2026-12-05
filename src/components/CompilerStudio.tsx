@@ -44,6 +44,7 @@ import {
   FALLBACK_ICONS,
   getPreferredWallet,
   initWalletDiscovery,
+  isUserRejectedError,
   requestWithTimeout,
 } from '../engine/walletProvider';
 import type { ConnectedSession } from './Modals';
@@ -110,6 +111,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
   const [walletStatus, setWalletStatus] = useState<string | null>(null);
   const [txHashSubmitted, setTxHashSubmitted] = useState<string | null>(null);
   const [walletError, setWalletError] = useState<string | null>(null);
+  const [deploying, setDeploying] = useState(false);
   const [widePreview, setWidePreview] = useState(false);
   const [extraRefCatalog, setExtraRefCatalog] = useState<Map<string, RefCatalogEntry>>(() => new Map());
   const [failedRefErrors, setFailedRefErrors] = useState<Map<string, string>>(() => new Map());
@@ -145,7 +147,12 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
     pendingTimersRef.current.push(window.setTimeout(run, 6000));
   };
 
-  // Dynamically resolve any non-curated `use alias = ref <target>` declarations from X Layer Mainnet
+  // Clear cached REF lookup failures whenever custom RPC changes so transient errors can retry
+  useEffect(() => {
+    setFailedRefErrors(new Map());
+  }, [customRpcUrl]);
+
+  // Dynamically resolve any non-curated `use alias = ref <target>` declarations from X Layer Mainnet (debounced)
   useEffect(() => {
     const targets = extractUseRefTargets(source);
     if (targets.length === 0) return;
@@ -157,66 +164,70 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
     if (missing.length === 0) return;
 
     let cancelled = false;
-    setResolvingRefs(true);
-    void Promise.all(
-      missing.map(async (raw) => {
-        const rawKey = normalizeRefLookupKey(raw);
-        const parsed = parseTapeTargetDetailed(raw);
-        if (!parsed.ok) {
-          return { ok: false as const, rawKey, error: parsed.error };
-        }
-        try {
-          const bundle = await fetchOnchainCircuitBundle(parsed.target, customRpcUrl, { deferDeweb: true });
-          const entry: RefCatalogEntry = {
-            canonicalName: bundle.canonicalTapeName,
-            cpu: bundle.cpuAddress.toLowerCase(),
-            id: bundle.circuitId,
-            nIn: bundle.nIn,
-            nOut: bundle.nOut,
-            nState: bundle.nState,
-            gateCount: bundle.gateCount,
-            netlist: bundle.netlist,
-            refMap: bundle.refMap,
-          };
-          return { ok: true as const, rawKey, entry };
-        } catch (err) {
-          return {
-            ok: false as const,
-            rawKey,
-            error: err instanceof Error ? err.message : String(err),
-          };
-        }
-      })
-    )
-      .then((resolved) => {
-        if (cancelled) return;
-        const hits = resolved.filter((x): x is { ok: true; rawKey: string; entry: RefCatalogEntry } => x.ok);
-        const fails = resolved.filter((x): x is { ok: false; rawKey: string; error: string } => !x.ok);
-        if (hits.length > 0) {
-          setExtraRefCatalog((prev) => {
-            const next = new Map(prev);
-            for (const h of hits) {
-              next.set(h.rawKey, h.entry);
-              next.set(h.entry.canonicalName.toLowerCase(), h.entry);
-              next.set(`${h.entry.cpu}#${h.entry.id.toString()}`, h.entry);
-            }
-            return next;
-          });
-        }
-        if (fails.length > 0) {
-          setFailedRefErrors((prev) => {
-            const next = new Map(prev);
-            for (const f of fails) next.set(f.rawKey, f.error);
-            return next;
-          });
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setResolvingRefs(false);
-      });
+    const debounceId = window.setTimeout(() => {
+      if (cancelled) return;
+      setResolvingRefs(true);
+      void Promise.all(
+        missing.map(async (raw) => {
+          const rawKey = normalizeRefLookupKey(raw);
+          const parsed = parseTapeTargetDetailed(raw);
+          if (!parsed.ok) {
+            return { ok: false as const, rawKey, error: parsed.error };
+          }
+          try {
+            const bundle = await fetchOnchainCircuitBundle(parsed.target, customRpcUrl, { deferDeweb: true });
+            const entry: RefCatalogEntry = {
+              canonicalName: bundle.canonicalTapeName,
+              cpu: bundle.cpuAddress.toLowerCase(),
+              id: bundle.circuitId,
+              nIn: bundle.nIn,
+              nOut: bundle.nOut,
+              nState: bundle.nState,
+              gateCount: bundle.gateCount,
+              netlist: bundle.netlist,
+              refMap: bundle.refMap,
+            };
+            return { ok: true as const, rawKey, entry };
+          } catch (err) {
+            return {
+              ok: false as const,
+              rawKey,
+              error: err instanceof Error ? err.message : String(err),
+            };
+          }
+        })
+      )
+        .then((resolved) => {
+          if (cancelled) return;
+          const hits = resolved.filter((x): x is { ok: true; rawKey: string; entry: RefCatalogEntry } => x.ok);
+          const fails = resolved.filter((x): x is { ok: false; rawKey: string; error: string } => !x.ok);
+          if (hits.length > 0) {
+            setExtraRefCatalog((prev) => {
+              const next = new Map(prev);
+              for (const h of hits) {
+                next.set(h.rawKey, h.entry);
+                next.set(h.entry.canonicalName.toLowerCase(), h.entry);
+                next.set(`${h.entry.cpu}#${h.entry.id.toString()}`, h.entry);
+              }
+              return next;
+            });
+          }
+          if (fails.length > 0) {
+            setFailedRefErrors((prev) => {
+              const next = new Map(prev);
+              for (const f of fails) next.set(f.rawKey, f.error);
+              return next;
+            });
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setResolvingRefs(false);
+        });
+    }, 320);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(debounceId);
     };
   }, [source, customRpcUrl, extraRefCatalog, failedRefErrors]);
 
@@ -283,6 +294,8 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
       return;
     }
     const reqId = ++feeReqRef.current;
+    setFeeInfo(null);
+    setTransistorInfo(null);
     setLoadingFee(true);
     setFeeError(null);
     Promise.all([
@@ -394,9 +407,15 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
         throw new Error(`Not enough remaining transistor supply on this CPU (${freshInfo.remaining.toString()} left).`);
       }
 
-      const accounts = walletSession?.address
-        ? [walletSession.address]
-        : ((await requestWithTimeout(provider.request({ method: 'eth_requestAccounts' }))) as string[]);
+      const existingAccounts = walletSession?.provider
+        ? ((await provider.request({ method: 'eth_accounts' }).catch(() => [])) as string[])
+        : [];
+      const accounts =
+        existingAccounts.length > 0
+          ? existingAccounts
+          : walletSession?.address
+          ? [walletSession.address]
+          : ((await requestWithTimeout(provider.request({ method: 'eth_requestAccounts' }))) as string[]);
       if (!accounts.length) throw new Error('Wallet connection cancelled');
 
       try {
@@ -404,7 +423,8 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
           method: 'wallet_switchEthereumChain',
           params: [{ chainId: XLAYER_CONFIG.chainIdHex }],
         });
-      } catch {
+      } catch (switchErr) {
+        if (isUserRejectedError(switchErr)) throw switchErr;
         await provider.request({
           method: 'wallet_addEthereumChain',
           params: [
@@ -461,7 +481,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
   };
 
   const handleTapeOutWallet = async () => {
-    if (!compileResult.ok) return;
+    if (!compileResult.ok || deploying) return;
     const trimmed = targetCpu.trim();
     setWalletError(null);
     setWalletStatus(null);
@@ -488,10 +508,11 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
       );
       return;
     }
+    setDeploying(true);
     try {
       const consensus = await probeDualOperators(customRpcUrl);
       const [liveFee, cpuVerify] = await Promise.all([
-        feeInfo ? Promise.resolve(feeInfo) : fetchTapeoutFee(trimmed, consensus, customRpcUrl),
+        fetchTapeoutFee(trimmed, consensus, customRpcUrl),
         verifyIsRegisteredCpu(trimmed, consensus),
       ]);
       if (!cpuVerify.isCpu) {
@@ -499,12 +520,19 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
           'Target address is not a registered TapeOut processor on X Layer Factory. Aborting transaction for fund safety.'
         );
       }
+      setFeeInfo({ feeWei: liveFee.feeWei, feeOkb: liveFee.feeOkb });
 
-      const accounts = walletSession?.address
-        ? [walletSession.address]
-        : ((await requestWithTimeout(
-            provider.request({ method: 'eth_requestAccounts' })
-          )) as string[]);
+      const existingAccounts = walletSession?.provider
+        ? ((await provider.request({ method: 'eth_accounts' }).catch(() => [])) as string[])
+        : [];
+      const accounts =
+        existingAccounts.length > 0
+          ? existingAccounts
+          : walletSession?.address
+          ? [walletSession.address]
+          : ((await requestWithTimeout(
+              provider.request({ method: 'eth_requestAccounts' })
+            )) as string[]);
       if (!accounts.length) throw new Error(lang === 'zh' ? '已取消钱包授权' : 'Wallet connection cancelled');
 
       try {
@@ -512,7 +540,8 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
           method: 'wallet_switchEthereumChain',
           params: [{ chainId: XLAYER_CONFIG.chainIdHex }],
         });
-      } catch {
+      } catch (switchErr) {
+        if (isUserRejectedError(switchErr)) throw switchErr;
         await provider.request({
           method: 'wallet_addEthereumChain',
           params: [
@@ -568,6 +597,8 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
       scheduleBalanceRefresh(trimmed, accounts[0]);
     } catch (err) {
       setWalletError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeploying(false);
     }
   };
 
@@ -720,9 +751,20 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
 
           {!compileResult.ok && (
             <div style={{ padding: '10px 12px', borderTop: '1px solid var(--border)' }}>
-              <div className="alert alert-fault">
-                <XCircle size={14} style={{ flexShrink: 0, marginTop: '1px' }} />
-                <span className="mono" style={{ fontSize: '11.5px' }}>{compileResult.error}</span>
+              <div className="alert alert-fault" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '7px', minWidth: 0 }}>
+                  <XCircle size={14} style={{ flexShrink: 0, marginTop: '1px' }} />
+                  <span className="mono" style={{ fontSize: '11.5px' }}>{compileResult.error}</span>
+                </div>
+                {failedRefErrors.size > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setFailedRefErrors(new Map())}
+                  >
+                    Retry REF
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -933,9 +975,12 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
                       type="button"
                       className="btn btn-primary btn-sm"
                       onClick={() => void handleTapeOutWallet()}
-                      disabled={!isValidEvmAddress(targetCpu)}
+                      disabled={deploying || loadingFee || !isValidEvmAddress(targetCpu)}
                     >
-                      <Send size={12} /> {t.compBroadcast} ({feeInfo ? `${feeInfo.feeOkb} OKB` : 'OKB'})
+                      {deploying ? <Loader2 size={12} className="spin" /> : <Send size={12} />}{' '}
+                      {deploying
+                        ? 'Deploying...'
+                        : `${t.compBroadcast} (${feeInfo ? `${feeInfo.feeOkb} OKB` : 'OKB'})`}
                     </button>
                     <button
                       type="button"

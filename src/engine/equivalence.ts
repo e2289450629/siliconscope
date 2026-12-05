@@ -13,6 +13,7 @@ import {
 } from './tap02';
 import {
   callOnchainEvalOrStep,
+  mergeConsensus,
   OnchainCircuitBundle,
   probeDualOperators,
   XLAYER_CONFIG,
@@ -73,9 +74,14 @@ export async function computeCertificateCommitment(
 ): Promise<string> {
   const canonical = JSON.stringify({
     spec: cert.spec,
+    verifiedAtUtc: cert.verifiedAtUtc,
+    network: cert.network,
     chainId: cert.chainId,
     pinnedBlock: cert.pinnedBlock,
     consensusMode: cert.consensusMode,
+    rpcOperators: cert.rpcOperators,
+    factorySealBeacon: cert.factorySealBeacon,
+    factorySealCircuitImpl: cert.factorySealCircuitImpl,
     target: cert.target,
     vectorsChecked: cert.vectorsChecked,
     allMatched: cert.allMatched,
@@ -127,7 +133,35 @@ export async function verifyCertificateIntegrity(raw: unknown): Promise<{
       reason: `Tampered certificate! Expected commitment ${c.commitmentSha256.slice(0, 18)}..., recomputed ${recomputed.slice(0, 18)}...`,
     };
   }
-  const vectorsValid = c.vectors.every((v) => v.match === true);
+  if (c.vectors.length === 0) {
+    return {
+      valid: false,
+      reason: 'Certificate contains 0 proof vectors and cannot attest equivalence.',
+    };
+  }
+  if (c.vectorsChecked !== c.vectors.length) {
+    return {
+      valid: false,
+      reason: `Certificate vector count mismatch (vectorsChecked=${String(c.vectorsChecked)}, actual=${c.vectors.length}).`,
+    };
+  }
+  if (c.consensusMode === 'mismatch') {
+    return {
+      valid: false,
+      reason: 'Certificate recorded a TAP-10 §4.1 RPC consensus mismatch.',
+    };
+  }
+  const vectorsValid = c.vectors.every(
+    (v) =>
+      Boolean(v) &&
+      v.match === true &&
+      typeof v.localOutputHex === 'string' &&
+      typeof v.onchainOutputHex === 'string' &&
+      typeof v.localNewStateHex === 'string' &&
+      typeof v.onchainNewStateHex === 'string' &&
+      v.localOutputHex.toLowerCase() === v.onchainOutputHex.toLowerCase() &&
+      v.localNewStateHex.toLowerCase() === v.onchainNewStateHex.toLowerCase()
+  );
   let attestationNote = '';
   if (c.attestation) {
     const validSigHex =
@@ -163,7 +197,8 @@ export async function verifyCertificateIntegrity(raw: unknown): Promise<{
 export async function runOnchainEquivalenceAudit(
   bundle: OnchainCircuitBundle,
   sampleCount = 8,
-  onProgress?: (done: number, total: number) => void
+  onProgress?: (done: number, total: number) => void,
+  customRpcUrl?: string
 ): Promise<EquivalenceCertificate> {
   const rootDef: CircuitDefinition = {
     cpu: bundle.cpuAddress,
@@ -174,8 +209,8 @@ export async function runOnchainEquivalenceAudit(
   };
 
   const results: EquivalenceVectorResult[] = [];
-  let activeConsensus =
-    bundle.consensus.pinnedBlock > 0 ? bundle.consensus : await probeDualOperators();
+  // Probe a fresh pinned block (uses 8s dedup cache) so audits never fail on pruned historical blocks
+  let activeConsensus = await probeDualOperators(customRpcUrl);
 
   if (bundle.nState === 0) {
     // Combinational: exhaustively check up to 16 vectors if nIn <= 4, otherwise deterministic boundary + PRNG vectors
@@ -209,7 +244,7 @@ export async function runOnchainEquivalenceAudit(
         inBytes,
         activeConsensus
       );
-      activeConsensus = chain.consensus;
+      activeConsensus = mergeConsensus(activeConsensus, chain.consensus);
 
       const localHex = bytesToHex(local.outputsBytes, true);
       const chainHex = bytesToHex(chain.outputsBytes, true);
@@ -249,7 +284,7 @@ export async function runOnchainEquivalenceAudit(
         inBytes,
         activeConsensus
       );
-      activeConsensus = chain.consensus;
+      activeConsensus = mergeConsensus(activeConsensus, chain.consensus);
 
       const localOutHex = bytesToHex(local.outputsBytes, true);
       const chainOutHex = bytesToHex(chain.outputsBytes, true);

@@ -149,7 +149,7 @@ function readU64BE(bytes: Uint8Array, offset: number): bigint {
 }
 
 function writeU24BE(out: number[], value: number): void {
-  if (value < 0 || value > 0xffffff) {
+  if (!Number.isInteger(value) || value < 0 || value > 0xffffff) {
     throw new Error(`u24 out of range: ${value}`);
   }
   out.push((value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff);
@@ -217,7 +217,13 @@ export function encodeNetlist(
       }
       for (let i = 0; i < 20; i++) out.push(addrBytes[i]);
       writeU64BE(out, el.id);
-      out.push(el.nIns & 0xff, el.nOuts & 0xff);
+      if (!Number.isInteger(el.nIns) || el.nIns < 0 || el.nIns > 255) {
+        throw new Error(`REF nIns out of u8 range (0..255): ${el.nIns}`);
+      }
+      if (!Number.isInteger(el.nOuts) || el.nOuts < 1 || el.nOuts > 255) {
+        throw new Error(`REF nOuts out of u8 range (1..255): ${el.nOuts}`);
+      }
+      out.push(el.nIns, el.nOuts);
       if (el.ins.length !== el.nIns) {
         throw new Error(`REF ins length (${el.ins.length}) != nIns (${el.nIns})`);
       }
@@ -460,6 +466,7 @@ export function analyzeCircuitTree(
   const decodedRoot = decodeAndValidateNetlist(root.netlist, root.nIn, root.nOut);
   const allIssues: ValidationIssue[] = [...decodedRoot.issues];
   const seenRefs = new Set<CircuitKey>();
+  const subDecodedCache = new Map<CircuitKey, DecodedNetlist>();
 
   function walk(
     _def: CircuitDefinition,
@@ -516,7 +523,11 @@ export function analyzeCircuitTree(
         continue;
       }
 
-      const subDec = decodeAndValidateNetlist(sub.netlist, sub.nIn, sub.nOut);
+      let subDec = subDecodedCache.get(key);
+      if (!subDec) {
+        subDec = decodeAndValidateNetlist(sub.netlist, sub.nIn, sub.nOut);
+        subDecodedCache.set(key, subDec);
+      }
       if (!subDec.valid) {
         allIssues.push({
           rule: 'TAP-02 §3.6',

@@ -29,5 +29,5 @@
 - Verified Reference Circuits: `1.2.0.tape` (OnlyTestXLayer #1), `7.2.12.tape` (SiliconScope REF Full Adder #7), `1.2.1.tape` (My4004 #1), `1.2.2.tape` (Xehemoth #1), `1.2.476.tape` (TapeGate #1).
 
 ## Conformance & Security
-- Passes all 256 official `TapeOutProtocol/TAPs` TAP-02 `popcount8_3151` vectors, 8 invalid-netlist rejections, 5 LSB bit-packing cases, and live X Layer mainnet integration tests (14/14 Vitest tests green).
+- Passes all 256 official `TapeOutProtocol/TAPs` TAP-02 `popcount8_3151` vectors, 8 invalid-netlist rejections, 5 LSB bit-packing cases, security & certificate tamper regressions, and live X Layer mainnet integration tests (16/16 Vitest tests green).
 - Zero backend servers, zero private-key handling, strict `isCPU()` + chainId `0xc4` guards before any wallet signature, CSP + HSTS hardened.

@@ -121,6 +121,8 @@ function createInitialBenchState() {
 
   let initialKey = `default::${CURATED_XLAYER_CIRCUITS[0].cpuAddress.toLowerCase()}#${CURATED_XLAYER_CIRCUITS[0].circuitId}`;
   const deepTarget = getInitialTargetParam();
+  let matchedCuratedTarget = false;
+  let needsRemoteInitialTarget = false;
   if (deepTarget) {
     const parsed = parseTapeTargetDetailed(deepTarget);
     if (parsed.ok) {
@@ -138,6 +140,9 @@ function createInitialBenchState() {
           : undefined;
       if (matchCurated) {
         initialKey = `default::${matchCurated.cpuAddress.toLowerCase()}#${matchCurated.circuitId}`;
+        matchedCuratedTarget = true;
+      } else {
+        needsRemoteInitialTarget = true;
       }
     }
   }
@@ -150,6 +155,9 @@ function createInitialBenchState() {
       inputs: [] as number[],
       state: [] as number[],
       history: [] as BeatSample[],
+      initialDeepTarget: deepTarget,
+      needsRemoteInitialTarget,
+      matchedCuratedTarget,
     };
   }
   const initIn =
@@ -175,7 +183,16 @@ function createInitialBenchState() {
   } catch {
     history = [];
   }
-  return { cache, model, inputs: initIn, state: initSt, history };
+  return {
+    cache,
+    model,
+    inputs: initIn,
+    state: initSt,
+    history,
+    initialDeepTarget: deepTarget,
+    needsRemoteInitialTarget,
+    matchedCuratedTarget,
+  };
 }
 
 export function App() {
@@ -186,7 +203,7 @@ export function App() {
 
   const [boot] = useState(createInitialBenchState);
   const [queryInput, setQueryInput] = useState(
-    () => getInitialTargetParam() ?? boot.model?.canonicalName ?? '1.2.0.tape'
+    () => boot.initialDeepTarget ?? boot.model?.canonicalName ?? '1.2.0.tape'
   );
   const [customRpcUrl, setCustomRpcUrl] = useState('');
   const [copiedShareLink, setCopiedShareLink] = useState(false);
@@ -197,6 +214,7 @@ export function App() {
   const [liveFeeOkb, setLiveFeeOkb] = useState<string | null>(null);
   const [directoryCpus, setDirectoryCpus] = useState<CpuSummary[]>([]);
   const [loadingDirectory, setLoadingDirectory] = useState(false);
+  const [directoryError, setDirectoryError] = useState<string | null>(null);
 
   const [active, setActive] = useState<ActiveCircuitModel | null>(boot.model);
   const [inputs, setInputs] = useState<number[]>(boot.inputs);
@@ -215,32 +233,60 @@ export function App() {
     () => Boolean(boot.model && (boot.model.gateCount > 16 || boot.model.nIn > 8))
   );
   const [parentTrail, setParentTrail] = useState<
-    Array<{ title: string; cpuAddress: string; circuitId: bigint }>
+    Array<{ title: string; cpuIndex?: number; cpuAddress: string; circuitId: bigint }>
   >([]);
   const demoCancelRef = useRef(0);
   const loadSeqRef = useRef(0);
+  const pendingInitialTargetRef = useRef(boot.needsRemoteInitialTarget);
   const specimenCacheRef = useRef<Map<string, ActiveCircuitModel>>(boot.cache);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
+  // Keep connected wallet session synchronized with EIP-1193 account & network changes
+  useEffect(() => {
+    const provider = walletSession?.provider;
+    if (!provider || typeof provider.on !== 'function') return;
+    const onAccountsChanged = (accounts: unknown) => {
+      const list = Array.isArray(accounts) ? (accounts as string[]) : [];
+      if (list.length === 0) {
+        setWalletSession(null);
+      } else {
+        setWalletSession((prev) => (prev ? { ...prev, address: list[0] } : prev));
+      }
+    };
+    const onChainChanged = (chainHex: unknown) => {
+      if (typeof chainHex === 'string') {
+        setWalletSession((prev) => (prev ? { ...prev, chainHex } : prev));
+      }
+    };
+    provider.on('accountsChanged', onAccountsChanged);
+    provider.on('chainChanged', onChainChanged);
+    return () => {
+      provider.removeListener?.('accountsChanged', onAccountsChanged);
+      provider.removeListener?.('chainChanged', onChainChanged);
+    };
+  }, [walletSession?.provider]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const url = new URL(window.location.href);
-    url.searchParams.set('lang', lang);
+    url.searchParams.delete('lang');
     if (view === 'bench') {
       url.searchParams.delete('view');
     } else {
       url.searchParams.set('view', view);
     }
-    if (active?.sourceKind === 'xlayer-onchain' && active.canonicalName) {
-      url.searchParams.set('target', active.canonicalName);
-    } else {
-      url.searchParams.delete('target');
+    if (!pendingInitialTargetRef.current) {
+      if (active?.sourceKind === 'xlayer-onchain' && active.canonicalName) {
+        url.searchParams.set('target', active.canonicalName);
+      } else {
+        url.searchParams.delete('target');
+      }
     }
     window.history.replaceState(null, '', url.toString());
-  }, [lang, view, active]);
+  }, [view, active]);
 
   const stopDemoAndClock = useCallback(() => {
     demoCancelRef.current += 1;
@@ -341,6 +387,7 @@ export function App() {
       if (!options?.bypassCache) {
         const cached = specimenCacheRef.current.get(cacheKey);
         if (cached) {
+          pendingInitialTargetRef.current = false;
           setLoadError(null);
           setQueryInput(cached.canonicalName);
           initializeSimulation(cached);
@@ -368,6 +415,7 @@ export function App() {
       try {
         const bundle = await fetchOnchainCircuitBundle(effectiveTarget, rpc, { deferDeweb: true });
         if (reqId !== loadSeqRef.current) return null;
+        pendingInitialTargetRef.current = false;
         setQueryInput(bundle.canonicalTapeName);
         const model: ActiveCircuitModel = {
           sourceKind: 'xlayer-onchain',
@@ -417,6 +465,7 @@ export function App() {
   const refreshDirectory = useCallback(
     async (rpcOverride?: string) => {
       setLoadingDirectory(true);
+      setDirectoryError(null);
       try {
         const rpc = (rpcOverride ?? customRpcUrl).trim() || undefined;
         const report = await fetchNetworkSealReport(rpc);
@@ -454,8 +503,8 @@ export function App() {
         ).filter((i) => i < count);
         const list = await fetchCpuWindow(sampleIndices, report.consensus, rpc);
         setDirectoryCpus(list);
-      } catch {
-        // Keep UI usable
+      } catch (err) {
+        setDirectoryError(err instanceof Error ? err.message : String(err));
       } finally {
         setLoadingDirectory(false);
       }
@@ -476,11 +525,14 @@ export function App() {
       .catch(() => {});
 
     // If URL specifies a non-curated ?target= deep-link, load it live from X Layer Mainnet
-    const deepTarget = getInitialTargetParam();
-    if (deepTarget && boot.model && deepTarget.toLowerCase() !== boot.model.canonicalName.toLowerCase()) {
-      const parsed = parseTapeTargetDetailed(deepTarget);
+    if (boot.needsRemoteInitialTarget && boot.initialDeepTarget) {
+      const parsed = parseTapeTargetDetailed(boot.initialDeepTarget);
       if (parsed.ok) {
-        void loadFromXLayer(parsed.target);
+        void loadFromXLayer(parsed.target).finally(() => {
+          pendingInitialTargetRef.current = false;
+        });
+      } else {
+        pendingInitialTargetRef.current = false;
       }
     }
     return () => {
@@ -535,21 +587,26 @@ export function App() {
         nOut: active.nOut,
         netlist: active.netlist,
       };
-      let st = [...latchState];
-      const startBeat = (history[history.length - 1]?.beat ?? -1) + 1;
-      const newSamples: BeatSample[] = [];
-      for (let i = 0; i < count; i++) {
-        const res = evaluateOneBeat(def, inputs, st, active.refMap);
-        newSamples.push({
-          beat: startBeat + i,
-          inputs: [...inputs],
-          state: [...st],
-          outputs: res.outputs,
-        });
-        st = res.newState;
+      try {
+        let st = [...latchState];
+        const startBeat = (history[history.length - 1]?.beat ?? -1) + 1;
+        const newSamples: BeatSample[] = [];
+        for (let i = 0; i < count; i++) {
+          const stepRes = evaluateOneBeat(def, inputs, st, active.refMap);
+          st = stepRes.newState;
+          const postEdge = active.nState > 0 ? evaluateOneBeat(def, inputs, st, active.refMap) : stepRes;
+          newSamples.push({
+            beat: startBeat + i,
+            inputs: [...inputs],
+            state: [...st],
+            outputs: postEdge.outputs,
+          });
+        }
+        setLatchState(st);
+        setHistory((prev) => [...prev, ...newSamples].slice(-24));
+      } catch {
+        setLiveClock(false);
       }
-      setLatchState(st);
-      setHistory((prev) => [...prev, ...newSamples].slice(-24));
     },
     [active, history, inputs, latchState]
   );
@@ -878,7 +935,11 @@ export function App() {
                             onClick={() => {
                               const prev = parentTrail[parentTrail.length - 1];
                               setParentTrail((stack) => stack.slice(0, -1));
-                              void loadFromXLayer({ cpuAddress: prev.cpuAddress, circuitId: prev.circuitId });
+                              void loadFromXLayer({
+                                cpuIndex: prev.cpuIndex,
+                                cpuAddress: prev.cpuAddress,
+                                circuitId: prev.circuitId,
+                              });
                             }}
                           >
                             <ArrowLeft size={10} /> {parentTrail[parentTrail.length - 1].title}
@@ -974,6 +1035,7 @@ export function App() {
                               ...stack.slice(-3),
                               {
                                 title: active.title,
+                                cpuIndex: active.onchainBundle!.cpuIndex ?? undefined,
                                 cpuAddress: active.onchainBundle!.cpuAddress,
                                 circuitId: active.onchainBundle!.circuitId,
                               },
@@ -1023,6 +1085,8 @@ export function App() {
                           lang={lang}
                           bundle={active.onchainBundle}
                           triggerSeq={verifyTriggerSeq}
+                          customRpcUrl={customRpcUrl || undefined}
+                          initialCert={lastCert}
                           walletSession={walletSession}
                           onRequestConnectWallet={() => setShowWalletModal(true)}
                           onVerified={(cert) => {
@@ -1030,6 +1094,12 @@ export function App() {
                             if (demoRunning) {
                               setDemoRunning(false);
                               setDemoMessage(I18N[lang].demoDone);
+                            }
+                          }}
+                          onError={() => {
+                            if (demoRunning) {
+                              setDemoRunning(false);
+                              setDemoMessage(null);
                             }
                           }}
                         />
@@ -1186,6 +1256,8 @@ export function App() {
                   bundle={active?.onchainBundle ?? null}
                   triggerSeq={verifyTriggerSeq}
                   expanded
+                  customRpcUrl={customRpcUrl || undefined}
+                  initialCert={lastCert}
                   walletSession={walletSession}
                   onRequestConnectWallet={() => setShowWalletModal(true)}
                   onVerified={(cert) => setLastCert(cert)}
@@ -1291,6 +1363,7 @@ export function App() {
             <DewebInspector
               lang={lang}
               bundle={active?.onchainBundle ?? null}
+              customRpcUrl={customRpcUrl || undefined}
               onQuickSwitchChip={(cpuIndex, circuitId) => void loadFromXLayer({ cpuIndex, circuitId })}
             />
           </div>
@@ -1316,6 +1389,7 @@ export function App() {
               seal={seal}
               cpus={directoryCpus}
               loading={loadingDirectory}
+              directoryError={directoryError}
               customRpcUrl={customRpcUrl}
               onChangeCustomRpc={setCustomRpcUrl}
               onRefresh={(overrideRpc) => void refreshDirectory(overrideRpc)}

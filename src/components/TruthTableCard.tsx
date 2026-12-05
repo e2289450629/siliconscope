@@ -76,7 +76,7 @@ export const TruthTableCard: React.FC<TruthTableCardProps> = ({
     a.href = url;
     a.download = `${title.replace(/[^a-z0-9-_]+/gi, '_').toLowerCase()}-truth-table.csv`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (

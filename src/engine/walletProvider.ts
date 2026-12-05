@@ -1,5 +1,7 @@
 export interface Eip1193Provider {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
+  on?: (event: string, listener: (...args: unknown[]) => void) => void;
+  removeListener?: (event: string, listener: (...args: unknown[]) => void) => void;
   isOkxWallet?: boolean;
   isOKExWallet?: boolean;
   isMetaMask?: boolean;
@@ -7,6 +9,14 @@ export interface Eip1193Provider {
   isRabby?: boolean;
   isBybit?: boolean;
   providers?: Eip1193Provider[];
+}
+
+export function isUserRejectedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as { code?: unknown }).code;
+  if (code === 4001 || code === 'ACTION_REJECTED') return true;
+  const msg = err instanceof Error ? err.message : String((err as { message?: unknown }).message ?? '');
+  return /user rejected|user denied|rejected the request/i.test(msg);
 }
 
 export interface DetectedWallet {
@@ -71,6 +81,7 @@ function resolveFallbackIcon(name: string, rdns: string, isOkx: boolean): string
   if (isOkx) return FALLBACK_ICONS.okx;
   const key = `${name} ${rdns}`.toLowerCase();
   if (key.includes('metamask')) return FALLBACK_ICONS.metamask;
+  if (key.includes('rabby')) return FALLBACK_ICONS.rabby;
   if (key.includes('bybit')) return FALLBACK_ICONS.bybit;
   return FALLBACK_ICONS.generic;
 }

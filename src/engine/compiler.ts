@@ -117,12 +117,23 @@ export function normalizeRefLookupKey(raw: string): string {
     .toLowerCase();
 }
 
+function stripHdlComment(line: string): string {
+  const withoutSlash = line.replace(/\/\/.*$/, '');
+  const trimmedStart = withoutSlash.trimStart();
+  if (!trimmedStart || trimmedStart.startsWith('#')) return '';
+  // Preserve # inside documented `use <alias> = ref #1@2.0` and `use <alias> = ref 0x...#1` syntax
+  if (/^use\s+/i.test(trimmedStart)) {
+    return trimmedStart.replace(/\s+#(?!\d+@2\.\d+).*$/, '').trim();
+  }
+  return trimmedStart.replace(/#.*$/, '').trim();
+}
+
 export function extractUseRefTargets(source: string): string[] {
   const targets = new Set<string>();
   const lines = source.split(/\r?\n/);
   for (const line of lines) {
-    const cleaned = line.replace(/(#|\/\/).*$/, '').trim();
-    if (!cleaned.startsWith('use ')) continue;
+    const cleaned = stripHdlComment(line);
+    if (!cleaned || !/^use\s+/i.test(cleaned)) continue;
     const m = cleaned.match(/^use\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*ref\s+(\S+)/i);
     if (m) targets.add(m[1].trim());
   }
@@ -448,8 +459,11 @@ function tokenizeExpr(expr: string, lineNum: number): Token[] {
   return tokens;
 }
 
+const MAX_EXPR_DEPTH = 128;
+
 class ExprParser {
   private pos = 0;
+  private depth = 0;
 
   constructor(
     private tokens: Token[],
@@ -458,6 +472,17 @@ class ExprParser {
     private synth: SynthBuilder,
     private lineNum: number
   ) {}
+
+  private enterDepth(): void {
+    this.depth += 1;
+    if (this.depth > MAX_EXPR_DEPTH) {
+      throw new Error(`Line ${this.lineNum}: Expression nesting depth exceeds ${MAX_EXPR_DEPTH}`);
+    }
+  }
+
+  private leaveDepth(): void {
+    this.depth -= 1;
+  }
 
   private peek(): Token | undefined {
     return this.tokens[this.pos];
@@ -508,7 +533,12 @@ class ExprParser {
     const tok = this.peek();
     if (tok?.type === 'OP' && (tok.value === '~' || tok.value === '!')) {
       this.consume();
-      return this.synth.not(this.parseUnary());
+      this.enterDepth();
+      try {
+        return this.synth.not(this.parseUnary());
+      } finally {
+        this.leaveDepth();
+      }
     }
     return this.parsePrimary();
   }
@@ -522,28 +552,39 @@ class ExprParser {
       return tok.value === '0' ? 0 : 1;
     }
     if (tok.type === 'LPAREN') {
-      const inner = this.parseOr();
-      const close = this.consume();
-      if (close.type !== 'RPAREN') {
-        throw new Error(`Line ${this.lineNum}: Missing closing ')'`);
+      this.enterDepth();
+      try {
+        const inner = this.parseOr();
+        const close = this.consume();
+        if (close.type !== 'RPAREN') {
+          throw new Error(`Line ${this.lineNum}: Missing closing ')'`);
+        }
+        return inner;
+      } finally {
+        this.leaveDepth();
       }
-      return inner;
     }
     if (tok.type === 'IDENT') {
       const upper = tok.value.toUpperCase();
       if (this.peek()?.type === 'LPAREN') {
         this.consume(); // '('
-        const args: number[] = [];
-        if (this.peek()?.type !== 'RPAREN') {
-          args.push(this.parseOr());
-          while (this.peek()?.type === 'COMMA') {
-            this.consume();
+        this.enterDepth();
+        let args: number[];
+        try {
+          args = [];
+          if (this.peek()?.type !== 'RPAREN') {
             args.push(this.parseOr());
+            while (this.peek()?.type === 'COMMA') {
+              this.consume();
+              args.push(this.parseOr());
+            }
           }
-        }
-        const close = this.consume();
-        if (close.type !== 'RPAREN') {
-          throw new Error(`Line ${this.lineNum}: Missing closing ')' for ${tok.value}(...)`);
+          const close = this.consume();
+          if (close.type !== 'RPAREN') {
+            throw new Error(`Line ${this.lineNum}: Missing closing ')' for ${tok.value}(...)`);
+          }
+        } finally {
+          this.leaveDepth();
         }
 
         // Check imported onchain REF circuits first
@@ -764,11 +805,11 @@ export function compileSiliconHDL(
 
   for (let i = 0; i < lines.length; i++) {
     const lineNum = i + 1;
-    // Strip # or // comments
-    const cleaned = lines[i].replace(/(#|\/\/).*$/, '').trim();
+    // Strip # or // comments while preserving # inside `use alias = ref #1@2.0` / `0x...#1`
+    const cleaned = stripHdlComment(lines[i]);
     if (!cleaned) continue;
 
-    if (cleaned.startsWith('use ')) {
+    if (/^use\s+/i.test(cleaned)) {
       const m = cleaned.match(/^use\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*ref\s+(\S+)$/i);
       if (!m) {
         throw new Error(
