@@ -91,6 +91,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
   const [preflight, setPreflight] = useState<TapeoutPreflightResult | null>(null);
 
   const [walletStatus, setWalletStatus] = useState<string | null>(null);
+  const [txHashSubmitted, setTxHashSubmitted] = useState<string | null>(null);
   const [walletError, setWalletError] = useState<string | null>(null);
   const [widePreview, setWidePreview] = useState(false);
   const [extraRefCatalog, setExtraRefCatalog] = useState<Map<string, RefCatalogEntry>>(() => new Map());
@@ -275,7 +276,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
         compileResult.compiled.netlist,
         compileResult.compiled.nIn,
         compileResult.compiled.nOut,
-        undefined,
+        walletSession?.address,
         customRpcUrl
       );
       setPreflight(res);
@@ -292,6 +293,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
     const trimmed = targetCpu.trim();
     setWalletError(null);
     setWalletStatus(null);
+    setTxHashSubmitted(null);
     if (!isValidEvmAddress(trimmed)) {
       setWalletError(
         lang === 'zh'
@@ -385,6 +387,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
           },
         ],
       })) as string;
+      setTxHashSubmitted(txHash);
       setWalletStatus(
         lang === 'zh'
           ? `已提交至 X Layer 主网，交易哈希：${txHash}`
@@ -709,7 +712,22 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
                       <span>{preflight.message}</span>
                     </div>
                   )}
-                  {walletStatus && <div className="alert alert-ok">{walletStatus}</div>}
+                  {walletStatus && (
+                    <div className="alert alert-ok" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <span className="mono" style={{ wordBreak: 'break-all' }}>{walletStatus}</span>
+                      {txHashSubmitted && (
+                        <a
+                          href={`${XLAYER_CONFIG.explorerUrl}/tx/${txHashSubmitted}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-secondary btn-sm"
+                          style={{ textDecoration: 'none' }}
+                        >
+                          View Tx on OKLink <ExternalLink size={11} />
+                        </a>
+                      )}
+                    </div>
+                  )}
                   {walletError && <div className="alert alert-fault">{walletError}</div>}
                 </div>
 
