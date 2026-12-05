@@ -124,6 +124,8 @@ export const DewebInspector: React.FC<DewebInspectorProps> = ({
   const [packaging, setPackaging] = useState(false);
   const reqSeqRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const bundleRef = useRef<OnchainCircuitBundle | null>(bundle);
+  bundleRef.current = bundle;
 
   const bundleKey = bundle
     ? `${bundle.cpuAddress}:${bundle.circuitId.toString()}:${bundle.dewebPaths.join(',')}`
@@ -143,38 +145,36 @@ export const DewebInspector: React.FC<DewebInspectorProps> = ({
     );
   }, [file]);
 
-  const handleInspectFile = useCallback(
-    async (path: string) => {
-      if (!bundle?.containerAddress) return;
-      const reqId = ++reqSeqRef.current;
-      setSelectedPath(path);
-      setLoading(true);
-      setError(null);
-      try {
-        const verified = await fetchAndVerifyDewebFile(bundle.containerAddress, path, bundle.consensus);
-        if (reqId !== reqSeqRef.current) return;
-        setFile(verified);
-        const lowerPath = verified.path.toLowerCase();
-        const lowerCt = verified.contentType.toLowerCase();
-        const canPreview =
-          verified.textPreview !== null &&
-          (lowerCt.includes('text/html') ||
-            lowerCt.includes('image/svg+xml') ||
-            lowerPath.endsWith('.html') ||
-            lowerPath.endsWith('.htm') ||
-            lowerPath.endsWith('.svg') ||
-            /^\s*<!doctype\s+html/i.test(verified.textPreview));
-        setActiveTab(canPreview ? 'preview' : 'source');
-      } catch (err) {
-        if (reqId !== reqSeqRef.current) return;
-        setFile(null);
-        setError(err instanceof Error ? err.message : String(err));
-      } finally {
-        if (reqId === reqSeqRef.current) setLoading(false);
-      }
-    },
-    [bundle]
-  );
+  const handleInspectFile = useCallback(async (path: string) => {
+    const cur = bundleRef.current;
+    if (!cur?.containerAddress) return;
+    const reqId = ++reqSeqRef.current;
+    setSelectedPath(path);
+    setLoading(true);
+    setError(null);
+    try {
+      const verified = await fetchAndVerifyDewebFile(cur.containerAddress, path, cur.consensus);
+      if (reqId !== reqSeqRef.current) return;
+      setFile(verified);
+      const lowerPath = verified.path.toLowerCase();
+      const lowerCt = verified.contentType.toLowerCase();
+      const canPreview =
+        verified.textPreview !== null &&
+        (lowerCt.includes('text/html') ||
+          lowerCt.includes('image/svg+xml') ||
+          lowerPath.endsWith('.html') ||
+          lowerPath.endsWith('.htm') ||
+          lowerPath.endsWith('.svg') ||
+          /^\s*<!doctype\s+html/i.test(verified.textPreview));
+      setActiveTab(canPreview ? 'preview' : 'source');
+    } catch (err) {
+      if (reqId !== reqSeqRef.current) return;
+      setFile(null);
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (reqId === reqSeqRef.current) setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     reqSeqRef.current += 1;
@@ -183,12 +183,13 @@ export const DewebInspector: React.FC<DewebInspectorProps> = ({
     setError(null);
     setLoading(false);
 
-    if (bundle?.containerAddress && bundle.dewebPaths.length > 0) {
+    const cur = bundleRef.current;
+    if (cur?.containerAddress && cur.dewebPaths.length > 0) {
       const preferred =
-        bundle.dewebPaths.find((p) => /^index\.html?$/i.test(p)) ?? bundle.dewebPaths[0];
+        cur.dewebPaths.find((p) => /^index\.html?$/i.test(p)) ?? cur.dewebPaths[0];
       void handleInspectFile(preferred);
     }
-  }, [bundleKey, bundle, handleInspectFile]);
+  }, [bundleKey, handleInspectFile]);
 
   const handleCopySource = async () => {
     if (!file?.textPreview) return;

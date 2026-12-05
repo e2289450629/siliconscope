@@ -955,7 +955,7 @@ export function compileSiliconHDL(
   for (const [alias, info] of refEnv.entries()) {
     const k = circuitKey(info.entry.cpu, info.entry.id);
     const keptCalls = keptCallsByKey.get(k) ?? 0;
-    if (keptCalls > 0) {
+    if (keptCalls > 0 && info.callCount > 0) {
       refMap.set(k, {
         cpu: info.entry.cpu,
         id: info.entry.id,

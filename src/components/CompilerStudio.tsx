@@ -112,10 +112,38 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
   const [walletError, setWalletError] = useState<string | null>(null);
   const [widePreview, setWidePreview] = useState(false);
   const [extraRefCatalog, setExtraRefCatalog] = useState<Map<string, RefCatalogEntry>>(() => new Map());
+  const [failedRefErrors, setFailedRefErrors] = useState<Map<string, string>>(() => new Map());
   const [resolvingRefs, setResolvingRefs] = useState(false);
   const feeReqRef = useRef(0);
+  const mountedRef = useRef(true);
+  const pendingTimersRef = useRef<number[]>([]);
   const gutterRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      for (const id of pendingTimersRef.current) window.clearTimeout(id);
+      pendingTimersRef.current = [];
+    };
+  }, []);
+
+  const scheduleBalanceRefresh = (cpuAddr: string, walletAddr: string) => {
+    const capturedReqId = feeReqRef.current;
+    const run = () => {
+      if (!mountedRef.current || feeReqRef.current !== capturedReqId) return;
+      void fetchCpuTransistorInfo(cpuAddr, walletAddr, undefined, customRpcUrl)
+        .then((updated) => {
+          if (mountedRef.current && feeReqRef.current === capturedReqId) {
+            setTransistorInfo(updated);
+          }
+        })
+        .catch(() => {});
+    };
+    pendingTimersRef.current.push(window.setTimeout(run, 2500));
+    pendingTimersRef.current.push(window.setTimeout(run, 6000));
+  };
 
   // Dynamically resolve any non-curated `use alias = ref <target>` declarations from X Layer Mainnet
   useEffect(() => {
@@ -124,7 +152,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
     const builtin = getBuiltinRefCatalog();
     const missing = targets.filter((raw) => {
       const k = normalizeRefLookupKey(raw);
-      return !builtin.has(k) && !extraRefCatalog.has(k);
+      return !builtin.has(k) && !extraRefCatalog.has(k) && !failedRefErrors.has(k);
     });
     if (missing.length === 0) return;
 
@@ -132,8 +160,11 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
     setResolvingRefs(true);
     void Promise.all(
       missing.map(async (raw) => {
+        const rawKey = normalizeRefLookupKey(raw);
         const parsed = parseTapeTargetDetailed(raw);
-        if (!parsed.ok) return null;
+        if (!parsed.ok) {
+          return { ok: false as const, rawKey, error: parsed.error };
+        }
         try {
           const bundle = await fetchOnchainCircuitBundle(parsed.target, customRpcUrl, { deferDeweb: true });
           const entry: RefCatalogEntry = {
@@ -147,15 +178,20 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
             netlist: bundle.netlist,
             refMap: bundle.refMap,
           };
-          return { rawKey: normalizeRefLookupKey(raw), entry };
-        } catch {
-          return null;
+          return { ok: true as const, rawKey, entry };
+        } catch (err) {
+          return {
+            ok: false as const,
+            rawKey,
+            error: err instanceof Error ? err.message : String(err),
+          };
         }
       })
     )
       .then((resolved) => {
         if (cancelled) return;
-        const hits = resolved.filter((x): x is { rawKey: string; entry: RefCatalogEntry } => x !== null);
+        const hits = resolved.filter((x): x is { ok: true; rawKey: string; entry: RefCatalogEntry } => x.ok);
+        const fails = resolved.filter((x): x is { ok: false; rawKey: string; error: string } => !x.ok);
         if (hits.length > 0) {
           setExtraRefCatalog((prev) => {
             const next = new Map(prev);
@@ -167,6 +203,13 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
             return next;
           });
         }
+        if (fails.length > 0) {
+          setFailedRefErrors((prev) => {
+            const next = new Map(prev);
+            for (const f of fails) next.set(f.rawKey, f.error);
+            return next;
+          });
+        }
       })
       .finally(() => {
         if (!cancelled) setResolvingRefs(false);
@@ -175,19 +218,24 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [source, customRpcUrl, extraRefCatalog]);
+  }, [source, customRpcUrl, extraRefCatalog, failedRefErrors]);
 
   const compileResult = useMemo(() => {
     try {
       const compiled = compileSiliconHDL(source, circuitName, extraRefCatalog);
       return { ok: true as const, compiled };
     } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      // Surface concrete X Layer RPC failure if an imported REF failed to resolve
+      const refErrMatch = extractUseRefTargets(source)
+        .map((tRaw) => failedRefErrors.get(normalizeRefLookupKey(tRaw)))
+        .find(Boolean);
       return {
         ok: false as const,
-        error: err instanceof Error ? err.message : String(err),
+        error: refErrMatch && rawMsg.includes('Resolving onchain REF') ? `REF import failed: ${refErrMatch}` : rawMsg,
       };
     }
-  }, [source, circuitName, extraRefCatalog]);
+  }, [source, circuitName, extraRefCatalog, failedRefErrors]);
 
   const previewSignals = useMemo(() => {
     if (!compileResult.ok) return [];
@@ -404,15 +452,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
 
       setTxHashSubmitted(txHash);
       setWalletStatus(`Minted ${amount} ${kindLabel} transistor(s) on X Layer: ${txHash}`);
-
-      // Refresh transistor balance twice after broadcast to catch block confirmation reliably
-      const refreshBal = () => {
-        void fetchCpuTransistorInfo(trimmed, accounts[0], undefined, customRpcUrl)
-          .then((updated) => setTransistorInfo(updated))
-          .catch(() => {});
-      };
-      window.setTimeout(refreshBal, 2500);
-      window.setTimeout(refreshBal, 6000);
+      scheduleBalanceRefresh(trimmed, accounts[0]);
     } catch (err) {
       setWalletError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -525,13 +565,7 @@ export const CompilerStudio: React.FC<CompilerStudioProps> = ({
           ? `已提交至 X Layer 主网，交易哈希：${txHash}`
           : `Submitted tapeout() on X Layer: ${txHash}`
       );
-      const refreshAfterTapeout = () => {
-        void fetchCpuTransistorInfo(trimmed, accounts[0], undefined, customRpcUrl)
-          .then((updated) => setTransistorInfo(updated))
-          .catch(() => {});
-      };
-      window.setTimeout(refreshAfterTapeout, 2500);
-      window.setTimeout(refreshAfterTapeout, 6000);
+      scheduleBalanceRefresh(trimmed, accounts[0]);
     } catch (err) {
       setWalletError(err instanceof Error ? err.message : String(err));
     }

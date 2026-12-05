@@ -55,6 +55,15 @@ export const XLayerWalletModal: React.FC<XLayerWalletModalProps> = ({
   const [walletErr, setWalletErr] = useState<string | null>(null);
   const [copiedAddr, setCopiedAddr] = useState(false);
   const attemptSeqRef = useRef(0);
+  const closeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     initWalletDiscovery();
@@ -123,7 +132,8 @@ export const XLayerWalletModal: React.FC<XLayerWalletModalProps> = ({
         provider: target.provider,
       });
       // Auto-close smoothly after fresh connection so user returns straight to workbench
-      window.setTimeout(() => {
+      closeTimerRef.current = window.setTimeout(() => {
+        closeTimerRef.current = null;
         onClose();
       }, 480);
     } catch (err) {

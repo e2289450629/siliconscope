@@ -246,6 +246,18 @@ describe('Live OKX X Layer Mainnet Integration (Chain ID 196)', () => {
     };
     const tamperCheck = await verifyCertificateIntegrity(tampered);
     expect(tamperCheck.valid).toBe(false);
+    const forgedAttest = await verifyCertificateIntegrity({
+      ...audit0,
+      attestation: {
+        scheme: 'EIP-191-personal_sign',
+        auditor: '0x000000000000000000000000000000000000dead',
+        walletName: 'Fake',
+        signedAtUtc: new Date().toISOString(),
+        message: 'forged message without commitment',
+        signature: '0x1234',
+      },
+    });
+    expect(forgedAttest.valid).toBe(false);
 
     // 2) Sequential + REF: CPU #1 My4004 #1 (tests opcode 0x02 REF + LATCH on real X Layer!)
     const c1 = CURATED_XLAYER_CIRCUITS[1];

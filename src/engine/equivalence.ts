@@ -128,13 +128,33 @@ export async function verifyCertificateIntegrity(raw: unknown): Promise<{
     };
   }
   const vectorsValid = c.vectors.every((v) => v.match === true);
+  let attestationNote = '';
+  if (c.attestation) {
+    const validSigHex =
+      typeof c.attestation.signature === 'string' && /^0x[0-9a-f]{130}$/i.test(c.attestation.signature);
+    const validAuditor =
+      typeof c.attestation.auditor === 'string' && /^0x[0-9a-f]{40}$/i.test(c.attestation.auditor);
+    const bindsCommitment =
+      typeof c.attestation.message === 'string' &&
+      c.attestation.message.toLowerCase().includes(recomputed);
+    if (!validSigHex || !validAuditor || !bindsCommitment) {
+      return {
+        valid: false,
+        reason:
+          'SHA-256 vector commitment is intact, but attached EIP-191 attestation metadata is malformed or does not bind this commitment hash.',
+      };
+    }
+    attestationNote = ` · EIP-191 attestation attached (claimed auditor ${c.attestation.auditor.slice(
+      0,
+      8
+    )}...${c.attestation.auditor.slice(-4)}; verify signature via ecrecover)`;
+  }
+
   return {
     valid: vectorsValid && Boolean(c.allMatched),
     reason:
       vectorsValid && c.allMatched
-        ? `SHA-256 commitment verified (${c.vectors.length}/${c.vectors.length} vectors matched at block #${c.pinnedBlock?.toLocaleString()}${
-            c.attestation ? ` · Signed by ${c.attestation.auditor.slice(0, 8)}...${c.attestation.auditor.slice(-4)}` : ''
-          }).`
+        ? `SHA-256 commitment verified (${c.vectors.length}/${c.vectors.length} vectors matched at block #${c.pinnedBlock?.toLocaleString()}${attestationNote}).`
         : 'Commitment intact, but certificate recorded vector mismatch.',
     cert: c as EquivalenceCertificate,
   };
