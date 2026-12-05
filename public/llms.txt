@@ -4,7 +4,7 @@
 
 - Live App: https://siliconscope.vercel.app/
 - Source Code (MIT): https://github.com/e2289450629/siliconscope
-- Demo Video (2m47s): https://youtu.be/6gD2T4o_nwg
+- Demo Video (2m50s): https://youtu.be/Wfn346v8bjc
 - Agent Discovery Card (A2A): https://siliconscope.vercel.app/.well-known/agent.json
 - Target Network: OKX X Layer Mainnet (`chainId: 196`, RPCs: `https://rpc.xlayer.tech` + `https://xlayer.drpc.org`)
 

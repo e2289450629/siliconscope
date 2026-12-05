@@ -2,7 +2,7 @@
 
 > **Project Name:** SiliconScope  
 > **Live Demo URL:** https://siliconscope.vercel.app/  
-> **Demo Video URL:** https://youtu.be/6gD2T4o_nwg  
+> **Demo Video URL:** https://youtu.be/Wfn346v8bjc  
 > **GitHub Repository:** https://github.com/e2289450629/siliconscope  
 > **Tagline:** Onchain Circuit Analyzer, SiliconHDL-to-TAP-02 Compiler & Dual-RPC Bit-Exact Equivalence Workbench for TapeOut on OKX X Layer  
 > **Target Network:** OKX X Layer Mainnet (Chain ID `196`, TapeOut Area Code `2`)  
@@ -48,22 +48,32 @@ SiliconScope is a zero-server, pure-client hardware engineering workbench built 
 
 ---
 
-## 2. 3-Minute Demo Video Script (6-Chapter Final Production Script)
+## 2. 3-Minute Demo Video Script (v3.5 Flagship Production Script · 2:50)
 
-### [0:00 – 0:27] 01 · Live X Layer Silicon Wafer
-> "TapeOut turns OKX X Layer into a living onchain silicon wafer, with over 480 live processors deployed on Chain ID 196. Every circuit is a compact binary netlist of NAND gates, latches, and recursive subcircuits under TAP-02. Meet SiliconScope: a zero-server hardware analyzer, compiler, and bit-exact verifier running 100 percent client-side."
+### YouTube Chapters (Copy-Paste into YouTube Description)
+```text
+0:00 01 · Problem & SiliconScope Overview
+0:25 02 · Dual-RPC Quorum & Live Mainnet Chip (7.2.12.tape)
+1:00 03 · TAP-02 §7 Mainnet Equivalence & Signed Proofs
+1:27 04 · Composable 0x02 REF SiliconHDL Compiler
+1:56 05 · TAP-10 DeWEB Live Sandbox & Site Packager
+2:17 06 · 485 CPU Registry, GTM & Sustainability
+```
 
-### [0:27 – 1:04] 02 · Dual-RPC Quorum & Gate Logic Bench
-> "Every chain read is pinned to a single block across two independent operators, OKX Primary RPC and dRPC, enforcing TAP-10 strict consensus. Selecting OnlyTestXLayer circuit one from the wafer cassette, we toggle input pins right on the schematic, flip tactile DIP switches, and step through the truth table as copper signal traces and timing waveforms update in real time. Switching to My4004 circuit one, a sequential oscillator with two latches and a nested REF module, we clock eight beats and drill directly into inner subcircuit 102 with a single click."
+### [0:00 – 0:25] 01 · Problem & SiliconScope Overview
+> "TapeOut turns OKX X Layer into a living onchain silicon wafer, with 485 deployed processors on Chain ID 196. Yet circuit builders, auditors, and DeWEB publishers had no gate-level debugger, HDL compiler, or trustless verifier. Meet SiliconScope: a zero-server hardware workbench running 100 percent client-side in any browser."
 
-### [1:04 – 1:31] 03 · TAP-02 §7 Mainnet Equivalence Prover
-> "How do we prove our local engine matches X Layer's smart contract bit for bit? Opening Mainnet Equivalence and running Verify on Mainnet, SiliconScope sends truth-table and multi-beat state vectors to X Layer's live eval and step contract functions under dual-RPC quorum. Every output and latch bit matches 100 percent at the pinned block, and one click exports a verifiable TAP-02 section-7 JSON audit certificate."
+### [0:25 – 1:00] 02 · Dual-RPC Quorum & Live Mainnet Chip (`7.2.12.tape`)
+> "Every onchain query is pinned to a single block across OKX Primary RPC and dRPC under TAP-10 consensus. Here is 7.2.12.tape, our own composable full adder compiled in SiliconScope and taped out on X Layer mainnet. We toggle DIP switches to trace live copper signals and drill through its REF module straight into 1.2.0.tape. On My4004 circuit one, we clock eight sequential beats and inspect inner subcircuit 102 with a single click."
 
-### [1:31 – 2:02] 04 · SiliconHDL Studio & Mainnet Preflight
-> "Next, let's build new silicon in SiliconHDL Studio. Developers write concise Boolean or sequential latch equations, like this four-bit synchronous counter. SiliconScope synthesizes pure NAND and LATCH bytecode in real time, prunes dead gates, reads the live OKB TapeOut fee from X Layer, and runs a wallet-free preflight simulation on mainnet. With one click, we test our compiled counter on the Logic Bench and connect OKX Wallet to deploy."
+### [1:00 – 1:27] 03 · TAP-02 §7 Mainnet Equivalence & Signed Proofs
+> "How do we prove our local engine matches X Layer bit for bit? In Mainnet Equivalence, SiliconScope runs live eval calls against 7.2.12.tape, matching all eight truth-table vectors. Switching to My4004 circuit one verifies sequential step calls across every latch bit, sealing a TAP-02 SHA-256 JSON proof with wallet attestation and built-in tamper verification."
 
-### [2:02 – 2:23] 05 · ERC-6551 DeWEB SHA-256 Integrity Audit
-> "In DeWEB Audit, SiliconScope inspects ERC-6551 chip containers registered on X Layer SiteRegistry. Selecting OnlyTestXLayer's manifest streams raw container chunks under dual-RPC consensus and verifies integrity byte for byte using native browser SHA-256 hashing."
+### [1:27 – 1:56] 04 · Composable `0x02 REF` SiliconHDL Compiler
+> "Next, let's design composable silicon in SiliconHDL Studio. With a single use-ref import, developers reuse live X Layer silicon like 1.2.0.tape twice, saving eight local transistors. SiliconScope compiles pure NAND gates, latches, and REF bytecode, reads the live OKB TapeOut fee, mints ERC-1155 transistors, and runs a wallet-free mainnet preflight before bench testing."
 
-### [2:23 – 2:48] 06 · 480+ CPU Registry & TAP-02 SDK
-> "Finally, CPU Registry audits ERC-1967 proxy implementation seals across over 480 deployed processors, while TAP-02 and SDK provides ready-to-integrate TypeScript and Solidity interfaces. SiliconScope is open-source, MIT licensed, and live today for OKX X Layer. Thanks for watching."
+### [1:56 – 2:18] 05 · TAP-10 DeWEB Live Sandbox & Site Packager
+> "In DeWEB Audit, SiliconScope inspects ERC-6551 chip containers stored on X Layer SiteRegistry. Selecting TapeGate circuit one verifies every byte via SHA-256 and launches the live onchain app in an isolated browser sandbox, with a 24-kilobyte site packager."
+
+### [2:17 – 2:50] 06 · 485 CPU Registry, GTM & Sustainability
+> "Finally, CPU Registry indexes all 485 deployed processors and audits ERC-1967 proxy seals with TypeScript and Solidity SDKs. At just 140 kilobytes gzipped, SiliconScope runs on the web and can self-host directly inside X Layer DeWEB. The core workbench stays free and MIT open-source, backed by verified Proof-of-Design audit badges and pro synthesis tools. Try SiliconScope online today on OKX X Layer. Thanks for watching."
